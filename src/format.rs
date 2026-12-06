@@ -1,5 +1,4 @@
 use gettextrs::{gettext, ngettext};
-use gtk::glib;
 use std::ffi::CStr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +19,7 @@ pub fn percent(value: f64, decimals: usize) -> String {
     gettext("{value}%").replace("{value}", &number(value, decimals))
 }
 
-/// The decimal separator of the locale, which GLib writes sizes with too.
+/// The decimal separator of the locale.
 fn decimal_point() -> &'static str {
     static POINT: OnceLock<String> = OnceLock::new();
     POINT.get_or_init(|| {
@@ -29,14 +28,6 @@ fn decimal_point() -> &'static str {
         let point = unsafe { CStr::from_ptr((*libc::localeconv()).decimal_point) };
         point.to_string_lossy().into_owned()
     })
-}
-
-/// Two short values side by side, such as "55%, 17.3 GiB".
-pub fn listed(first: &str, second: &str) -> String {
-    // Translators: two short values side by side, such as "55%, 17.3 GiB".
-    gettext("{first}, {second}")
-        .replace("{first}", first)
-        .replace("{second}", second)
 }
 
 /// `used` as a percentage of `total`.
@@ -53,12 +44,27 @@ pub fn size(bytes: u64) -> String {
 }
 
 fn size_in(bytes: u64, binary: bool) -> String {
-    let flags = if binary {
-        glib::FormatSizeFlags::IEC_UNITS
+    let base: f64 = if binary { 1024.0 } else { 1000.0 };
+    if (bytes as f64) < base {
+        let count = u32::try_from(bytes).unwrap_or(u32::MAX);
+        return ngettext("{n} byte", "{n} bytes", count).replace("{n}", &bytes.to_string());
+    }
+    let units: [&str; 6] = if binary {
+        ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
     } else {
-        glib::FormatSizeFlags::DEFAULT
+        ["kB", "MB", "GB", "TB", "PB", "EB"]
     };
-    glib::format_size_full(bytes, flags).into()
+    let mut value = bytes as f64 / base;
+    let mut unit = units[0];
+    for next in &units[1..] {
+        if value < base {
+            break;
+        }
+        value /= base;
+        unit = next;
+    }
+    let decimals = if value >= 100.0 { 0 } else { 1 };
+    format!("{}\u{a0}{unit}", number(value, decimals))
 }
 
 pub fn rate(bytes_per_second: f64) -> String {

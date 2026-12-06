@@ -3,7 +3,7 @@
 
 use crate::gpu::{self, Gpu};
 use crate::procfs::{self, CpuTimes, DiskCounters, Memory};
-use gtk::gio::{self, prelude::*};
+use meridian_desktop::apps;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::fmt::Write as _;
@@ -980,36 +980,36 @@ impl AppIndex {
         ];
         self.apps.clear();
         self.programs.clear();
-        for info in gio::AppInfo::all() {
-            let Some(file) = info.id() else {
-                continue;
-            };
-            let app = info.should_show().then(|| {
+        for entry in apps::all() {
+            let file = entry.id();
+            let app = entry.shows().then(|| {
+                let name = entry.name();
+                let icon = entry
+                    .string("Icon")
+                    .filter(|icon| !icon.is_empty())
+                    .map(|icon| Arc::from(icon.as_str()));
                 Arc::new(App {
-                    id: Arc::from(file.trim_end_matches(".desktop")),
-                    name: Arc::from(info.display_name().as_str()),
-                    icon: info
-                        .icon()
-                        .and_then(|icon| IconExt::to_string(&icon))
-                        .map(|icon| Arc::from(icon.as_str())),
+                    id: Arc::from(entry.app_id()),
+                    name: Arc::from(if name.is_empty() {
+                        entry.app_id()
+                    } else {
+                        name.as_str()
+                    }),
+                    icon,
                 })
             });
-            // executable() panics on an entry that only D-Bus starts, which has none.
-            let command = info.commandline();
-            let program = command
-                .as_deref()
-                .and_then(|command| command.to_str())
-                .and_then(|command| command.split_whitespace().next())
-                .map(|program| program.rsplit('/').next().unwrap_or(program));
+            let program = entry
+                .program()
+                .map(|p| p.rsplit('/').next().unwrap_or(&p).to_owned());
             if let Some(app) = &app
-                && let Some(program) = program
+                && let Some(program) = program.as_deref()
                 && !SHARED.contains(&program)
             {
                 self.programs
                     .entry(program.to_owned())
                     .or_insert_with(|| app.clone());
             }
-            self.apps.insert(file.to_string(), app);
+            self.apps.insert(file.to_owned(), app);
         }
         self.read_at = Some(Instant::now());
     }

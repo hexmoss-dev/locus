@@ -1,0 +1,10 @@
+pub mod details;
+pub mod graph;
+pub mod palette;
+pub mod performance;
+pub mod preferences;
+pub mod processes;
+pub mod services;
+pub mod sidebar;
+pub mod startup;
+pub mod widgets;

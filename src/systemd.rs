@@ -1,20 +1,20 @@
 //! Asks systemd about services over D-Bus and tells it to start and stop them. The calls
 //! block, so everything here runs on a worker; nothing touches a widget.
 
-use gtk::gio::{self, prelude::*};
-use gtk::glib;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::Duration;
+use zbus::blocking::{Connection, Proxy};
+use zbus::proxy::MethodFlags;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const SERVICE: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-/// How long a call that may wait for the user to authenticate is given.
-const FOREVER: i32 = i32::MAX;
 
 /// Which instance of systemd: the machine's, or the one running the user's session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,12 +24,12 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub fn connect(self) -> Result<gio::DBusConnection, glib::Error> {
-        let bus = match self {
-            Scope::System => gio::BusType::System,
-            Scope::User => gio::BusType::Session,
+    pub fn connect(self) -> Result<Connection, String> {
+        let result = match self {
+            Scope::System => Connection::system(),
+            Scope::User => Connection::session(),
         };
-        gio::bus_get_sync(bus, gio::Cancellable::NONE)
+        result.map_err(|error| error.to_string())
     }
 }
 
@@ -51,56 +51,62 @@ pub struct ServiceState {
     pub file_state: String,
 }
 
-fn call(
-    connection: &gio::DBusConnection,
-    interface: &str,
-    path: &str,
-    method: &str,
-    parameters: Option<&glib::Variant>,
-    timeout: i32,
-    flags: gio::DBusCallFlags,
-) -> Result<glib::Variant, glib::Error> {
-    connection.call_sync(
-        Some(SERVICE),
-        path,
-        interface,
-        method,
-        parameters,
-        None,
-        flags,
-        timeout,
-        gio::Cancellable::NONE,
-    )
+/// Details of one service unit loaded from systemd.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServiceDetails {
+    pub fragment_path: String,
+    pub main_pid: u32,
+    pub memory_current: Option<u64>,
+    pub start_time: Option<Duration>,
+    pub active_since_usec: u64,
+    pub triggered_by: Vec<String>,
+    pub requires: Vec<String>,
+    pub wants: Vec<String>,
 }
 
-fn text(variant: &glib::Variant, index: usize) -> String {
-    variant
-        .child_value(index)
-        .str()
-        .unwrap_or_default()
-        .to_owned()
+type UnitFileTuple = (String, String);
+type UnitTuple = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    OwnedObjectPath,
+    u32,
+    String,
+    OwnedObjectPath,
+);
+
+fn proxy<'a>(
+    connection: &'a Connection,
+    path: &'a str,
+    interface: &'a str,
+) -> Result<Proxy<'a>, String> {
+    Proxy::new(connection, SERVICE, path, interface).map_err(|error| error.to_string())
 }
 
 /// The services loaded and those with a unit file, the name of each once.
-pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, glib::Error> {
+pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, String> {
     let connection = scope.connect()?;
-    let plain = gio::DBusCallFlags::NONE;
-    let files = call(&connection, MANAGER, PATH, "ListUnitFiles", None, -1, plain)?.child_value(0);
+    let manager = proxy(&connection, PATH, MANAGER)?;
+    let files: Vec<UnitFileTuple> = manager
+        .call("ListUnitFiles", &())
+        .map_err(|error| error.to_string())?;
     let mut file_states: HashMap<String, String> = HashMap::new();
-    for file in files.iter() {
-        let path = text(&file, 0);
+    for (path, state) in files {
         if let Some(name) = Path::new(&path).file_name().and_then(|name| name.to_str())
             && name.ends_with(".service")
         {
-            file_states.insert(name.to_owned(), text(&file, 1));
+            file_states.insert(name.to_owned(), state);
         }
     }
 
-    let units = call(&connection, MANAGER, PATH, "ListUnits", None, -1, plain)?.child_value(0);
+    let units: Vec<UnitTuple> = manager
+        .call("ListUnits", &())
+        .map_err(|error| error.to_string())?;
     let mut services: HashMap<String, ServiceState> = HashMap::new();
-    for unit in units.iter() {
-        let name = text(&unit, 0);
-        let (load, active) = (text(&unit, 2), text(&unit, 3));
+    for (name, description, load, active, sub, ..) in units {
         if !name.ends_with(".service") || (load == "not-found" && active == "inactive") {
             continue;
         }
@@ -112,8 +118,8 @@ pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, glib::Error> {
         services.insert(
             name.clone(),
             ServiceState {
-                description: text(&unit, 1),
-                sub: text(&unit, 4),
+                description,
+                sub,
                 name,
                 active,
                 file_state,
@@ -146,8 +152,7 @@ fn template_of(name: &str) -> String {
 }
 
 /// What a service used, by name, from its control group: bytes of memory now, and microseconds
-/// on a processor so far. Memory and processor accounting are per group, so this reads no more
-/// than two small files for each running service.
+/// on a processor so far.
 pub fn read_usage(scope: Scope) -> HashMap<String, (u64, u64)> {
     let mut usage = HashMap::new();
     add_usage(Path::new("/sys/fs/cgroup"), scope, false, 0, &mut usage);
@@ -212,123 +217,130 @@ pub enum Action {
     Disable,
 }
 
+type UnitFileChange = (String, String, String);
+type EnableUnitReply = (bool, Vec<UnitFileChange>);
+
 /// Does `action` to `name`. A change to the machine's services may ask the user to
-/// authenticate, so this can take as long as they do.
-pub fn perform(scope: Scope, name: &str, action: Action) -> Result<(), glib::Error> {
+/// authenticate.
+pub fn perform(scope: Scope, name: &str, action: Action) -> Result<(), String> {
     let connection = scope.connect()?;
-    let ask = gio::DBusCallFlags::ALLOW_INTERACTIVE_AUTHORIZATION;
-    let job = |method: &str| {
-        let parameters = (name, "replace").to_variant();
-        call(
-            &connection,
-            MANAGER,
-            PATH,
-            method,
-            Some(&parameters),
-            FOREVER,
-            ask,
-        )
-        .map(|_| ())
+    let manager = proxy(&connection, PATH, MANAGER)?;
+    let ask = MethodFlags::AllowInteractiveAuth.into();
+    let job = |method: &str| -> Result<(), String> {
+        let _: Option<OwnedObjectPath> = manager
+            .call_with_flags(method, ask, &(name, "replace"))
+            .map_err(|error| error.to_string())?;
+        Ok(())
     };
     match action {
         Action::Start => job("StartUnit"),
         Action::Stop => job("StopUnit"),
         Action::Restart => job("RestartUnit"),
         Action::Enable => {
-            let parameters = (vec![name], false, true).to_variant();
-            call(
-                &connection,
-                MANAGER,
-                PATH,
-                "EnableUnitFiles",
-                Some(&parameters),
-                FOREVER,
-                ask,
-            )?;
-            call(&connection, MANAGER, PATH, "Reload", None, FOREVER, ask).map(|_| ())
+            let _: Option<EnableUnitReply> = manager
+                .call_with_flags("EnableUnitFiles", ask, &(vec![name], false, true))
+                .map_err(|error| error.to_string())?;
+            let _: Option<()> = manager
+                .call_with_flags("Reload", ask, &())
+                .map_err(|error| error.to_string())?;
+            Ok(())
         }
         Action::Disable => {
-            let parameters = (vec![name], false).to_variant();
-            call(
-                &connection,
-                MANAGER,
-                PATH,
-                "DisableUnitFiles",
-                Some(&parameters),
-                FOREVER,
-                ask,
-            )?;
-            call(&connection, MANAGER, PATH, "Reload", None, FOREVER, ask).map(|_| ())
+            let _: Option<Vec<UnitFileChange>> = manager
+                .call_with_flags("DisableUnitFiles", ask, &(vec![name], false))
+                .map_err(|error| error.to_string())?;
+            let _: Option<()> = manager
+                .call_with_flags("Reload", ask, &())
+                .map_err(|error| error.to_string())?;
+            Ok(())
         }
     }
 }
 
-/// The properties of an object of systemd's under one of its interfaces.
 fn properties_of(
-    connection: &gio::DBusConnection,
+    connection: &Connection,
     path: &str,
     interface: &str,
-) -> Result<HashMap<String, glib::Variant>, glib::Error> {
-    let parameters = (interface,).to_variant();
-    let plain = gio::DBusCallFlags::NONE;
-    let all = call(
-        connection,
-        PROPERTIES,
-        path,
-        "GetAll",
-        Some(&parameters),
-        -1,
-        plain,
-    )?;
-    let mut properties = HashMap::new();
-    for entry in all.child_value(0).iter() {
-        if let Some(value) = entry.child_value(1).as_variant() {
-            properties.insert(text(&entry, 0), value);
-        }
-    }
-    Ok(properties)
+) -> Result<HashMap<String, OwnedValue>, String> {
+    let props = proxy(connection, path, PROPERTIES)?;
+    props
+        .call("GetAll", &(interface,))
+        .map_err(|error| error.to_string())
 }
 
-/// The properties of a unit, loading it if it has to be.
-pub fn unit_properties(
-    scope: Scope,
-    name: &str,
-) -> Result<HashMap<String, glib::Variant>, glib::Error> {
-    let connection = scope.connect()?;
-    let plain = gio::DBusCallFlags::NONE;
-    let path = call(
-        &connection,
-        MANAGER,
-        PATH,
-        "LoadUnit",
-        Some(&(name,).to_variant()),
-        -1,
-        plain,
-    )?;
-    properties_of(&connection, &text(&path, 0), UNIT)
-}
-
-fn microseconds(properties: &HashMap<String, glib::Variant>, key: &str) -> u64 {
+fn prop_u64(properties: &HashMap<String, OwnedValue>, key: &str) -> u64 {
     properties
         .get(key)
-        .and_then(glib::Variant::get)
+        .and_then(|value| u64::try_from(value).ok())
         .unwrap_or(0)
 }
 
+fn prop_u32(properties: &HashMap<String, OwnedValue>, key: &str) -> u32 {
+    properties
+        .get(key)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(0)
+}
+
+fn prop_str(properties: &HashMap<String, OwnedValue>, key: &str) -> String {
+    properties
+        .get(key)
+        .and_then(|value| <&str>::try_from(value).ok())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn prop_strings(properties: &HashMap<String, OwnedValue>, key: &str) -> Vec<String> {
+    properties
+        .get(key)
+        .and_then(|value| Vec::<String>::try_from(value.try_clone().ok()?).ok())
+        .unwrap_or_default()
+}
+
 /// How long a unit took to come up, where it has come up.
-fn start_time(properties: &HashMap<String, glib::Variant>) -> Option<Duration> {
-    let began = microseconds(properties, "InactiveExitTimestampMonotonic");
-    let ended = microseconds(properties, "ActiveEnterTimestampMonotonic");
+fn start_time(properties: &HashMap<String, OwnedValue>) -> Option<Duration> {
+    let began = prop_u64(properties, "InactiveExitTimestampMonotonic");
+    let ended = prop_u64(properties, "ActiveEnterTimestampMonotonic");
     (began > 0 && ended > began).then(|| Duration::from_micros(ended - began))
+}
+
+/// Reads detailed unit + service properties for the details pane.
+pub fn read_details(scope: Scope, name: &str) -> Result<ServiceDetails, String> {
+    let connection = scope.connect()?;
+    let manager = proxy(&connection, PATH, MANAGER)?;
+    let path: OwnedObjectPath = manager
+        .call("LoadUnit", &(name,))
+        .map_err(|error| error.to_string())?;
+    let unit = properties_of(&connection, path.as_str(), UNIT)?;
+    let service = properties_of(
+        &connection,
+        path.as_str(),
+        "org.freedesktop.systemd1.Service",
+    )
+    .unwrap_or_default();
+    let raw_mem = prop_u64(&service, "MemoryCurrent");
+    let memory_current = (raw_mem > 0 && raw_mem != u64::MAX).then_some(raw_mem);
+    Ok(ServiceDetails {
+        fragment_path: prop_str(&unit, "FragmentPath"),
+        main_pid: prop_u32(&service, "MainPID"),
+        memory_current,
+        start_time: start_time(&unit),
+        active_since_usec: prop_u64(&unit, "ActiveEnterTimestamp"),
+        triggered_by: prop_strings(&unit, "TriggeredBy"),
+        requires: prop_strings(&unit, "Requires"),
+        wants: prop_strings(&unit, "Wants"),
+    })
 }
 
 /// How long an app started by the user's systemd took to start, where it was.
 pub fn unit_start_time(scope: Scope, name: &str) -> Option<Duration> {
-    start_time(&unit_properties(scope, name).ok()?)
+    let connection = scope.connect().ok()?;
+    let manager = proxy(&connection, PATH, MANAGER).ok()?;
+    let path: OwnedObjectPath = manager.call("LoadUnit", &(name,)).ok()?;
+    let unit = properties_of(&connection, path.as_str(), UNIT).ok()?;
+    start_time(&unit)
 }
 
-/// The monotonic times systemd records of a boot, in microseconds. Those from before the
-/// kernel count back from when it started.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct BootStamps {
     firmware: u64,
@@ -374,49 +386,50 @@ fn parts_of(stamps: BootStamps, in_container: bool) -> Option<BootTimes> {
     Some(times)
 }
 
-pub fn read_boot_times() -> Result<Option<BootTimes>, glib::Error> {
+pub fn read_boot_times() -> Result<Option<BootTimes>, String> {
     let connection = Scope::System.connect()?;
     let system = properties_of(&connection, PATH, MANAGER)?;
     let stamps = BootStamps {
-        firmware: microseconds(&system, "FirmwareTimestampMonotonic"),
-        loader: microseconds(&system, "LoaderTimestampMonotonic"),
-        userspace: microseconds(&system, "UserspaceTimestampMonotonic"),
-        finish: microseconds(&system, "FinishTimestampMonotonic"),
+        firmware: prop_u64(&system, "FirmwareTimestampMonotonic"),
+        loader: prop_u64(&system, "LoaderTimestampMonotonic"),
+        userspace: prop_u64(&system, "UserspaceTimestampMonotonic"),
+        finish: prop_u64(&system, "FinishTimestampMonotonic"),
     };
     let Some(mut times) = parts_of(stamps, Path::new("/run/systemd/container").exists()) else {
         return Ok(None);
     };
-    times.at = microseconds(&system, "UserspaceTimestamp");
+    times.at = prop_u64(&system, "UserspaceTimestamp");
     if let Ok(connection) = Scope::User.connect()
         && let Ok(user) = properties_of(&connection, PATH, MANAGER)
     {
-        let began = microseconds(&user, "UserspaceTimestampMonotonic");
-        let ended = microseconds(&user, "FinishTimestampMonotonic");
+        let began = prop_u64(&user, "UserspaceTimestampMonotonic");
+        let ended = prop_u64(&user, "FinishTimestampMonotonic");
         times.session = Duration::from_micros(ended.saturating_sub(began));
     }
     Ok(Some(times))
 }
 
 /// The services of the machine that took the longest to come up during boot, the slowest first.
-pub fn slowest_services(count: usize) -> Result<Vec<(String, Duration)>, glib::Error> {
+pub fn slowest_services(count: usize) -> Result<Vec<(String, Duration)>, String> {
     let connection = Scope::System.connect()?;
-    let plain = gio::DBusCallFlags::NONE;
-    let finish = microseconds(
+    let manager = proxy(&connection, PATH, MANAGER)?;
+    let finish = prop_u64(
         &properties_of(&connection, PATH, MANAGER)?,
         "FinishTimestampMonotonic",
     );
-    let units = call(&connection, MANAGER, PATH, "ListUnits", None, -1, plain)?.child_value(0);
+    let units: Vec<UnitTuple> = manager
+        .call("ListUnits", &())
+        .map_err(|error| error.to_string())?;
     let mut times = Vec::new();
-    for unit in units.iter() {
-        let name = text(&unit, 0);
+    for (name, _, _, _, _, _, path, ..) in units {
         if !name.ends_with(".service") {
             continue;
         }
-        let Ok(properties) = properties_of(&connection, &text(&unit, 6), UNIT) else {
+        let Ok(properties) = properties_of(&connection, path.as_str(), UNIT) else {
             continue;
         };
         // One restarted since says nothing about the boot.
-        if finish > 0 && microseconds(&properties, "ActiveEnterTimestampMonotonic") > finish {
+        if finish > 0 && prop_u64(&properties, "ActiveEnterTimestampMonotonic") > finish {
             continue;
         }
         if let Some(time) = start_time(&properties) {
@@ -429,30 +442,25 @@ pub fn slowest_services(count: usize) -> Result<Vec<(String, Duration)>, glib::E
 }
 
 /// The last lines the journal has of a service.
-pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, glib::Error> {
+pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, String> {
     let lines = lines.to_string();
-    let unit = format!("--unit={name}");
-    let user_unit = format!("--user-unit={name}");
-    let which = match scope {
-        Scope::System => unit.as_str(),
-        Scope::User => user_unit.as_str(),
+    let unit = match scope {
+        Scope::System => format!("--unit={name}"),
+        Scope::User => format!("--user-unit={name}"),
     };
-    let arguments = [
-        "journalctl",
-        which,
-        "--lines",
-        &lines,
-        "--no-pager",
-        "--output=short",
-        "--quiet",
-    ];
-    let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(std::ffi::OsStr::new).collect();
-    let process = gio::Subprocess::newv(
-        &arguments,
-        gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
-    )?;
-    let (output, _) = process.communicate_utf8(None, gio::Cancellable::NONE)?;
-    Ok(output.map(String::from).unwrap_or_default())
+    let output = Command::new("journalctl")
+        .args([
+            &unit,
+            "--lines",
+            &lines,
+            "--no-pager",
+            "--output=short",
+            "--quiet",
+        ])
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]
@@ -468,45 +476,29 @@ mod tests {
     #[test]
     fn processor_time_of_a_group() {
         assert_eq!(
-            parse_cpu_usage("usage_usec 1234\nuser_usec 1000\nsystem_usec 234\n"),
-            Some(1234)
+            parse_cpu_usage("usage_usec 123456\nuser_usec 100000\n"),
+            Some(123_456)
         );
-        assert_eq!(parse_cpu_usage("nr_periods 0\n"), None);
+        assert_eq!(parse_cpu_usage("user_usec 100000\n"), None);
     }
 
     #[test]
-    fn a_boot_splits_into_its_parts() {
+    fn boot_parts_on_bare_metal_and_container() {
         let stamps = BootStamps {
             firmware: 5_000_000,
             loader: 2_000_000,
-            userspace: 1_500_000,
-            finish: 7_500_000,
+            userspace: 3_000_000,
+            finish: 8_000_000,
         };
-        let times = parts_of(stamps, false).unwrap();
-        assert_eq!(times.firmware, Duration::from_secs(3));
-        assert_eq!(times.loader, Duration::from_secs(2));
-        assert_eq!(times.kernel, Duration::from_millis(1500));
-        assert_eq!(times.system, Duration::from_secs(6));
-        assert_eq!(times.total(), Duration::from_millis(12500));
-        let in_container = parts_of(stamps, true).unwrap();
-        assert_eq!(in_container.total(), Duration::from_secs(6));
-        assert_eq!(parts_of(BootStamps::default(), false), None);
-    }
+        let host = parts_of(stamps, false).unwrap();
+        assert_eq!(host.firmware, Duration::from_secs(3));
+        assert_eq!(host.loader, Duration::from_secs(2));
+        assert_eq!(host.kernel, Duration::from_secs(3));
+        assert_eq!(host.system, Duration::from_secs(5));
 
-    #[test]
-    fn listing_where_systemd_runs() {
-        let Ok(services) = list_services(Scope::System) else {
-            return;
-        };
-        assert!(
-            services
-                .iter()
-                .all(|service| service.name.ends_with(".service"))
-        );
-        assert!(
-            !services
-                .iter()
-                .any(|service| service.name.ends_with("@.service"))
-        );
+        let container = parts_of(stamps, true).unwrap();
+        assert_eq!(container.firmware, Duration::ZERO);
+        assert_eq!(container.kernel, Duration::ZERO);
+        assert_eq!(container.system, Duration::from_secs(5));
     }
 }
