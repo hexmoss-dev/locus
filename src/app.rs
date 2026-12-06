@@ -1,0 +1,975 @@
+//! Top-level `App` implementation for Locus: state management, suspension-aware
+//! background sampling, D-Bus service actions, and modal overlays.
+
+use crate::autostart;
+use crate::format;
+use crate::process_details;
+use crate::sampler::{self, BASELINE, ProcessSample, Sampler, Snapshot, System};
+use crate::settings::Settings;
+use crate::state::{
+    AddAppEntry, ConfirmAction, DetailsTab, FullLogModal, History, Message, PageId, ProcessRow,
+    ProcessRowKey, ServiceFilter, ServiceRow, build_process_rows,
+};
+use crate::systemd::{self, BootTimes, Scope as ServiceScope, ServiceDetails};
+use crate::ui::{details, performance, preferences, processes, services, sidebar, startup};
+use gettextrs::gettext;
+use meridian_desktop::apps;
+use meridian_toolkit::{
+    Answer, App, Body, Context, MenuItem, Sender, Sorted, Subscription, Task, Timer, View, alert,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub struct LocusApp {
+    sender: Sender<Message>,
+    sampler: Arc<Mutex<Sampler>>,
+    settings: Settings,
+    my_uid: u32,
+    systemd_available: bool,
+
+    // Window & lifecycle
+    suspended: bool,
+    active_page: PageId,
+    details_open: bool,
+    details_tab: DetailsTab,
+    preferences_open: bool,
+
+    // System readings & history
+    system: System,
+    processes: Vec<ProcessSample>,
+    history: History,
+    sampling_busy: bool,
+    baseline_timer: Option<Timer>,
+    sample_task: Option<Task>,
+    details_task: Option<Task>,
+    services_task: Option<Task>,
+    service_details_task: Option<Task>,
+    startup_task: Option<Task>,
+    log_task: Option<Task>,
+
+    // Processes page state
+    process_rows: Vec<ProcessRow>,
+    process_sort: Sorted,
+    process_search_open: bool,
+    process_search_query: String,
+    process_expanded: HashSet<ProcessRowKey>,
+    selected_process: Option<ProcessRowKey>,
+    process_table_hovered: bool,
+    process_details_cache: Option<(ProcessRowKey, process_details::Details)>,
+
+    // Services page state
+    service_scope: ServiceScope,
+    service_filter: ServiceFilter,
+    service_search_open: bool,
+    service_search_query: String,
+    service_sort: Sorted,
+    service_rows: Vec<ServiceRow>,
+    service_visible: Vec<ServiceRow>,
+    selected_service: Option<String>,
+    services_loading: bool,
+    services_error: Option<String>,
+    service_details_cache: Option<(String, ServiceDetails)>,
+    service_log_snippet: String,
+    full_log: Option<FullLogModal>,
+
+    // Startup page state
+    startup_entries: Vec<autostart::Entry>,
+    startup_times: HashMap<String, Duration>,
+    boot_times: Option<BootTimes>,
+    slowest_services: Vec<(String, Duration)>,
+    startup_loaded: bool,
+    add_app_open: bool,
+    add_app_query: String,
+    installed_apps: Vec<AddAppEntry>,
+
+    // Confirmation alert
+    confirm: Option<ConfirmAction>,
+}
+
+impl LocusApp {
+    pub fn new(sender: Sender<Message>, settings: Settings) -> Self {
+        format::set_binary(settings.binary_units);
+        // SAFETY: geteuid is always safe to call and returns the process's effective UID.
+        let my_uid = unsafe { libc::geteuid() };
+        let systemd_available = systemd::is_running();
+
+        let mut app = Self {
+            sender,
+            sampler: Arc::new(Mutex::new(Sampler::new())),
+            settings,
+            my_uid,
+            systemd_available,
+            suspended: false,
+            active_page: PageId::Processes,
+            details_open: false,
+            details_tab: DetailsTab::Overview,
+            preferences_open: false,
+            system: System::default(),
+            processes: Vec::new(),
+            history: History::default(),
+            sampling_busy: false,
+            baseline_timer: None,
+            sample_task: None,
+            details_task: None,
+            services_task: None,
+            service_details_task: None,
+            startup_task: None,
+            log_task: None,
+            process_rows: Vec::new(),
+            process_sort: Sorted {
+                column: 1,
+                ascending: false,
+            },
+            process_search_open: false,
+            process_search_query: String::new(),
+            process_expanded: HashSet::new(),
+            selected_process: None,
+            process_table_hovered: false,
+            process_details_cache: None,
+            service_scope: ServiceScope::System,
+            service_filter: ServiceFilter::All,
+            service_search_open: false,
+            service_search_query: String::new(),
+            service_sort: Sorted {
+                column: 0,
+                ascending: true,
+            },
+            service_rows: Vec::new(),
+            service_visible: Vec::new(),
+            selected_service: None,
+            services_loading: false,
+            services_error: None,
+            service_details_cache: None,
+            service_log_snippet: String::new(),
+            full_log: None,
+            startup_entries: Vec::new(),
+            startup_times: HashMap::new(),
+            boot_times: None,
+            slowest_services: Vec::new(),
+            startup_loaded: false,
+            add_app_open: false,
+            add_app_query: String::new(),
+            installed_apps: Vec::new(),
+            confirm: None,
+        };
+
+        app.trigger_sample();
+        app
+    }
+
+    fn current_interval(&self) -> Duration {
+        let secs = if self.active_page == PageId::Processes {
+            self.settings.processes_interval
+        } else {
+            self.settings.resources_interval
+        };
+        Duration::from_secs(u64::from(secs.clamp(1, 10)))
+    }
+
+    fn trigger_sample(&mut self) {
+        if self.sampling_busy {
+            return;
+        }
+        self.sampling_busy = true;
+        // When suspended, skip process/filesystem/focus reads while keeping cheap
+        // system totals so graph histories have no gap.
+        let scope = if self.suspended {
+            sampler::Scope::default()
+        } else {
+            self.active_page
+                .sampler_scope(self.details_open, self.selected_process.is_some())
+        };
+        let sampler = Arc::clone(&self.sampler);
+        self.sample_task = Some(self.sender.spawn_blocking(move || {
+            let mut guard = sampler.lock().unwrap_or_else(|e| e.into_inner());
+            Message::SnapshotArrived(Box::new(guard.sample(scope)))
+        }));
+    }
+
+    fn rebuild_process_rows(&mut self) {
+        if self.process_table_hovered && !self.process_rows.is_empty() {
+            // Keep existing row order while hovering so clicks never miss a moving target,
+            // refreshing only the live numbers in place.
+            let by_pid: HashMap<u32, &ProcessSample> =
+                self.processes.iter().map(|p| (p.pid, p)).collect();
+            for row in &mut self.process_rows {
+                if let Some(pid) = row.pid
+                    && let Some(sample) = by_pid.get(&pid)
+                {
+                    row.cpu = sample.cpu;
+                    row.memory = sample.memory;
+                    row.disk = sample.disk;
+                    row.gpu = sample.gpu;
+                    row.stopped = sample.stopped;
+                }
+            }
+            return;
+        }
+
+        self.process_rows = build_process_rows(
+            &self.processes,
+            self.settings.arrangement,
+            self.settings.show_all_processes,
+            self.my_uid,
+            &self.process_search_query,
+            &self.process_expanded,
+            self.process_sort,
+        );
+    }
+
+    fn refresh_process_details(&mut self) {
+        if !self.details_open || self.suspended {
+            return;
+        }
+        let Some(key) = &self.selected_process else {
+            return;
+        };
+        let Some(row) = self.process_rows.iter().find(|r| &r.key == key) else {
+            return;
+        };
+        let key_owned = key.clone();
+        let pids = row.pids.clone();
+        // SAFETY: sysconf(_SC_CLK_TCK) is a read-only POSIX query.
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+        self.details_task = Some(self.sender.spawn_blocking(move || {
+            let details = process_details::read(&pids, ticks);
+            Message::ProcessDetailsLoaded(key_owned, Box::new(details))
+        }));
+    }
+
+    fn refresh_services(&mut self) {
+        if !self.systemd_available {
+            return;
+        }
+        self.services_loading = true;
+        let scope = self.service_scope;
+        self.services_task = Some(self.sender.spawn_blocking(move || {
+            let result = systemd::list_services(scope).map(|states| {
+                let usage = systemd::read_usage(scope);
+                states
+                    .into_iter()
+                    .map(|state| {
+                        let (memory, _) = usage.get(&state.name).copied().unwrap_or((0, 0));
+                        ServiceRow { state, memory }
+                    })
+                    .collect()
+            });
+            Message::ServicesLoaded(scope, result)
+        }));
+    }
+
+    fn refresh_service_details(&mut self) {
+        if !self.details_open || self.active_page != PageId::Services {
+            return;
+        }
+        let Some(unit) = self.selected_service.clone() else {
+            return;
+        };
+        let scope = self.service_scope;
+        self.service_details_task = Some(self.sender.spawn_blocking(move || {
+            let details = systemd::read_details(scope, &unit);
+            let log = systemd::read_log(scope, &unit, 25).unwrap_or_default();
+            Message::ServiceDetailsLoaded(unit, details, log)
+        }));
+    }
+
+    fn refresh_startup(&mut self) {
+        self.startup_loaded = true;
+        let has_systemd = self.systemd_available;
+        self.startup_task = Some(self.sender.spawn_blocking(move || {
+            let entries = autostart::list();
+            let mut start_times = HashMap::new();
+            if has_systemd {
+                for entry in &entries {
+                    let unit = autostart::unit_of(&entry.id);
+                    if let Some(dur) = systemd::unit_start_time(ServiceScope::User, &unit) {
+                        start_times.insert(entry.id.clone(), dur);
+                    }
+                }
+            }
+            let boot = if has_systemd {
+                systemd::read_boot_times().ok().flatten()
+            } else {
+                None
+            };
+            let slowest = if has_systemd {
+                systemd::slowest_services(6).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            Message::StartupLoaded {
+                entries,
+                start_times,
+                boot,
+                slowest,
+            }
+        }));
+    }
+
+    fn send_signal(&self, pids: &[u32], name: &str, signal: i32) {
+        let mut failed = 0usize;
+        for &pid in pids {
+            if let Ok(raw) = i32::try_from(pid) {
+                // SAFETY: kill sends a standard POSIX signal to a valid PID.
+                let rc = unsafe { libc::kill(raw, signal) };
+                if rc != 0 {
+                    failed += 1;
+                }
+            }
+        }
+        let verb = match signal {
+            libc::SIGKILL => gettext("Killed"),
+            libc::SIGTERM => gettext("Ended"),
+            libc::SIGSTOP => gettext("Stopped"),
+            libc::SIGCONT => gettext("Continued"),
+            _ => gettext("Signaled"),
+        };
+        if failed == 0 {
+            self.sender.toast(format!("{verb} {name}"));
+        } else {
+            self.sender.toast(format!(
+                "{}: {name}",
+                gettext("Permission denied signaling")
+            ));
+        }
+    }
+
+    fn selected_process_row(&self) -> Option<&ProcessRow> {
+        let key = self.selected_process.as_ref()?;
+        self.process_rows.iter().find(|r| &r.key == key)
+    }
+
+    fn selected_service_row(&self) -> Option<&ServiceRow> {
+        let name = self.selected_service.as_deref()?;
+        self.service_rows.iter().find(|r| r.state.name == name)
+    }
+
+    fn handle_snapshot(&mut self, snapshot: Snapshot) {
+        self.sampling_busy = false;
+        let unmeasured = snapshot.unmeasured;
+        self.history.record(&snapshot);
+        self.system = snapshot.system;
+        if let Some(procs) = snapshot.processes {
+            self.processes = procs;
+            self.rebuild_process_rows();
+            if let Some(row) = self.selected_process_row() {
+                let pid_key = row
+                    .pid
+                    .unwrap_or_else(|| row.pids.first().map_or(0, |(p, _)| *p));
+                let mem_pct = format::share(row.memory, self.system.memory.total);
+                self.history
+                    .record_selected_process(pid_key, row.cpu, mem_pct);
+            }
+        }
+        if unmeasured {
+            // Schedule the 250ms baseline follow-up so rates and first graph points appear fast.
+            self.baseline_timer = Some(self.sender.after(BASELINE, Message::Tick));
+        } else if self.details_open && self.active_page != PageId::Services {
+            self.refresh_process_details();
+        }
+    }
+
+    fn render_confirm(&self, action: &ConfirmAction) -> View<Message> {
+        match action {
+            ConfirmAction::SignalProcess { name, signal, .. } => {
+                let (title, body, confirm_label) = if *signal == libc::SIGKILL {
+                    (
+                        gettext("Kill Process?"),
+                        gettext("Forcefully killing {name} may lose unsaved work.")
+                            .replace("{name}", name),
+                        gettext("Kill"),
+                    )
+                } else {
+                    (
+                        gettext("End Process?"),
+                        gettext("Send a termination signal to {name}?").replace("{name}", name),
+                        gettext("End"),
+                    )
+                };
+                alert(title)
+                    .body(body)
+                    .answer(gettext("Cancel"), Answer::Plain, Message::ConfirmCancel)
+                    .answer(confirm_label, Answer::Destructive, Message::ConfirmProceed)
+                    .into()
+            }
+            ConfirmAction::RemoveStartup(entry) => alert(gettext("Remove Startup App?"))
+                .body(
+                    gettext("{name} will no longer start automatically with your session.")
+                        .replace("{name}", &entry.name),
+                )
+                .answer(gettext("Cancel"), Answer::Plain, Message::ConfirmCancel)
+                .answer(
+                    gettext("Remove"),
+                    Answer::Destructive,
+                    Message::ConfirmProceed,
+                )
+                .into(),
+        }
+    }
+}
+
+impl App for LocusApp {
+    type Message = Message;
+
+    fn update(&mut self, message: Message) {
+        match message {
+            Message::SelectPage(page) => {
+                self.active_page = page.clone();
+                match page {
+                    PageId::Services if self.service_rows.is_empty() => {
+                        self.refresh_services();
+                    }
+                    PageId::Startup if !self.startup_loaded => {
+                        self.refresh_startup();
+                    }
+                    _ => {}
+                }
+                self.trigger_sample();
+            }
+            Message::SnapshotArrived(snapshot) => self.handle_snapshot(*snapshot),
+            Message::Tick => self.trigger_sample(),
+            Message::WindowChanged(geom) => {
+                let was_suspended = self.suspended;
+                self.suspended = geom.state.suspended;
+                if !geom.state.maximized && geom.width >= 360.0 && geom.height >= 294.0 {
+                    self.settings.window_width = geom.width.round() as u32;
+                    self.settings.window_height = geom.height.round() as u32;
+                }
+                self.settings.window_maximized = geom.state.maximized;
+                self.settings.save();
+                if was_suspended && !self.suspended {
+                    self.trigger_sample();
+                }
+            }
+            Message::ToggleDetails => {
+                self.details_open = !self.details_open;
+                if self.details_open {
+                    if self.active_page == PageId::Services {
+                        self.refresh_service_details();
+                    } else {
+                        self.refresh_process_details();
+                    }
+                }
+            }
+            Message::OpenDetails => {
+                self.details_open = true;
+                if self.active_page == PageId::Services {
+                    self.refresh_service_details();
+                } else {
+                    self.refresh_process_details();
+                }
+            }
+            Message::SetDetailsTab(tab) => self.details_tab = tab,
+
+            // Processes
+            Message::SetArrangement(arr) => {
+                self.settings.arrangement = arr;
+                self.settings.save();
+                self.rebuild_process_rows();
+            }
+            Message::ToggleProcessSearch => {
+                self.process_search_open = !self.process_search_open;
+                if !self.process_search_open && !self.process_search_query.is_empty() {
+                    self.process_search_query.clear();
+                    self.rebuild_process_rows();
+                }
+            }
+            Message::ProcessSearchChanged(query) => {
+                self.process_search_query = query;
+                self.rebuild_process_rows();
+            }
+            Message::ProcessSortChanged(sort) => {
+                self.process_sort = sort;
+                self.process_table_hovered = false;
+                self.rebuild_process_rows();
+            }
+            Message::ProcessRowPressed(idx) | Message::ProcessRowStepped(idx) => {
+                if let Some(row) = self.process_rows.get(idx) {
+                    self.selected_process = Some(row.key.clone());
+                    self.refresh_process_details();
+                }
+            }
+            Message::ProcessToggleExpand(key) => {
+                if !self.process_expanded.remove(&key) {
+                    self.process_expanded.insert(key);
+                }
+                self.process_table_hovered = false;
+                self.rebuild_process_rows();
+            }
+            Message::ProcessTableHovered(hovered) => {
+                self.process_table_hovered = hovered;
+                if !hovered {
+                    self.rebuild_process_rows();
+                }
+            }
+            Message::JumpToPid(pid) => {
+                self.active_page = PageId::Processes;
+                self.selected_process = Some(ProcessRowKey::Pid(pid));
+                self.details_open = true;
+                self.rebuild_process_rows();
+                self.refresh_process_details();
+            }
+            Message::AskSignalProcess { pids, name, signal } => {
+                self.confirm = Some(ConfirmAction::SignalProcess { pids, name, signal });
+            }
+            Message::SendSignalImmediate { pids, name, signal } => {
+                self.send_signal(&pids, &name, signal);
+                self.trigger_sample();
+            }
+            Message::SetNice { pids, nice } => {
+                let mut ok = true;
+                for (pid, start_time) in pids {
+                    if process_details::set_nice(pid, start_time, nice).is_err() {
+                        ok = false;
+                    }
+                }
+                if ok {
+                    self.sender.toast(gettext("Priority updated"));
+                } else {
+                    self.sender
+                        .toast(gettext("Permission denied changing priority"));
+                }
+                self.refresh_process_details();
+            }
+            Message::SetIdlePriority { pids, idle } => {
+                let mut ok = true;
+                for (pid, start_time) in pids {
+                    if process_details::set_in_background(pid, start_time, idle).is_err() {
+                        ok = false;
+                    }
+                }
+                if ok {
+                    self.sender.toast(gettext("Scheduling policy updated"));
+                } else {
+                    self.sender
+                        .toast(gettext("Permission denied changing scheduling policy"));
+                }
+                self.refresh_process_details();
+            }
+            Message::ProcessDetailsLoaded(key, det) => {
+                if self.selected_process.as_ref() == Some(&key) {
+                    self.process_details_cache = Some((key, *det));
+                }
+            }
+            Message::CopyText(text, toast_msg) => {
+                self.sender.copy_text(text);
+                self.sender.toast(toast_msg);
+            }
+
+            // Services
+            Message::SetServiceScope(scope) => {
+                if self.service_scope != scope {
+                    self.service_scope = scope;
+                    self.selected_service = None;
+                    self.service_details_cache = None;
+                    self.service_log_snippet.clear();
+                    self.refresh_services();
+                }
+            }
+            Message::SetServiceFilter(filter) => {
+                self.service_filter = filter;
+                self.service_visible = services::filter_and_sort(
+                    &self.service_rows,
+                    self.service_filter,
+                    &self.service_search_query,
+                    self.service_sort,
+                );
+            }
+            Message::ToggleServiceSearch => {
+                self.service_search_open = !self.service_search_open;
+                if !self.service_search_open && !self.service_search_query.is_empty() {
+                    self.service_search_query.clear();
+                    self.service_visible = services::filter_and_sort(
+                        &self.service_rows,
+                        self.service_filter,
+                        &self.service_search_query,
+                        self.service_sort,
+                    );
+                }
+            }
+            Message::ServiceSearchChanged(query) => {
+                self.service_search_query = query;
+                self.service_visible = services::filter_and_sort(
+                    &self.service_rows,
+                    self.service_filter,
+                    &self.service_search_query,
+                    self.service_sort,
+                );
+            }
+            Message::ServiceSortChanged(sort) => {
+                self.service_sort = sort;
+                self.service_visible = services::filter_and_sort(
+                    &self.service_rows,
+                    self.service_filter,
+                    &self.service_search_query,
+                    self.service_sort,
+                );
+            }
+            Message::ServiceRowPressed(idx) | Message::ServiceRowStepped(idx) => {
+                if let Some(row) = self.service_visible.get(idx) {
+                    self.selected_service = Some(row.state.name.clone());
+                    self.refresh_service_details();
+                }
+            }
+            Message::ServicesLoaded(scope, result) => {
+                if scope != self.service_scope {
+                    return;
+                }
+                self.services_loading = false;
+                match result {
+                    Ok(rows) => {
+                        self.services_error = None;
+                        self.service_rows = rows;
+                        self.service_visible = services::filter_and_sort(
+                            &self.service_rows,
+                            self.service_filter,
+                            &self.service_search_query,
+                            self.service_sort,
+                        );
+                    }
+                    Err(err) => {
+                        self.services_error = Some(err);
+                    }
+                }
+            }
+            Message::ServiceDetailsLoaded(unit, details, log) => {
+                if self.selected_service.as_deref() == Some(unit.as_str()) {
+                    if let Ok(det) = details {
+                        self.service_details_cache = Some((unit, det));
+                    }
+                    self.service_log_snippet = log;
+                }
+            }
+            Message::RunServiceAction(scope, unit, action) => {
+                self.sender
+                    .spawn_blocking(move || {
+                        let res = systemd::perform(scope, &unit, action);
+                        Message::ServiceActionDone(unit, res)
+                    })
+                    .detach();
+            }
+            Message::ServiceActionDone(unit, result) => match result {
+                Ok(()) => {
+                    self.sender
+                        .toast(format!("{}: {unit}", gettext("Updated service")));
+                    self.refresh_services();
+                    self.refresh_service_details();
+                }
+                Err(err) => {
+                    self.sender.toast(format!("{unit}: {err}"));
+                }
+            },
+            Message::OpenFullLog(scope, unit) => {
+                self.log_task = Some(self.sender.spawn_blocking(move || {
+                    let res = systemd::read_log(scope, &unit, 1000);
+                    Message::FullLogLoaded(unit, res)
+                }));
+            }
+            Message::FullLogLoaded(unit, result) => match result {
+                Ok(text) => {
+                    let body = if text.trim().is_empty() {
+                        gettext("No log entries found.")
+                    } else {
+                        text
+                    };
+                    self.full_log = Some(FullLogModal {
+                        unit,
+                        text: body,
+                        query: String::new(),
+                    });
+                }
+                Err(err) => self.sender.toast(err),
+            },
+            Message::FullLogSearchChanged(query) => {
+                if let Some(modal) = &mut self.full_log {
+                    modal.query = query;
+                }
+            }
+            Message::CloseFullLog => self.full_log = None,
+
+            // Startup
+            Message::StartupLoaded {
+                entries,
+                start_times,
+                boot,
+                slowest,
+            } => {
+                self.startup_entries = entries;
+                self.startup_times = start_times;
+                self.boot_times = boot;
+                self.slowest_services = slowest;
+            }
+            Message::ToggleStartupEntry(entry, enabled) => {
+                self.sender
+                    .spawn_blocking(move || {
+                        Message::StartupChanged(
+                            autostart::set_enabled(&entry, enabled).map_err(|e| e.to_string()),
+                        )
+                    })
+                    .detach();
+            }
+            Message::AskRemoveStartup(entry) => {
+                self.confirm = Some(ConfirmAction::RemoveStartup(entry));
+            }
+            Message::OpenAddAppDialog => {
+                let existing: HashSet<&str> =
+                    self.startup_entries.iter().map(|e| e.id.as_str()).collect();
+                let mut list: Vec<AddAppEntry> = apps::all()
+                    .into_iter()
+                    .filter(|entry| entry.shows() && !existing.contains(entry.app_id()))
+                    .map(|entry| AddAppEntry {
+                        desktop_id: entry.id().to_owned(),
+                        name: entry.name(),
+                        comment: entry.comment().unwrap_or_default(),
+                        icon: entry.string("Icon").filter(|i| !i.is_empty()),
+                    })
+                    .collect();
+                list.sort_by_key(|a| a.name.to_lowercase());
+                self.installed_apps = list;
+                self.add_app_query.clear();
+                self.add_app_open = true;
+            }
+            Message::AddAppSearchChanged(query) => self.add_app_query = query,
+            Message::AddStartupApp(desktop_id) => {
+                self.add_app_open = false;
+                self.sender
+                    .spawn_blocking(move || {
+                        Message::StartupChanged(
+                            autostart::add(&desktop_id).map_err(|e| e.to_string()),
+                        )
+                    })
+                    .detach();
+            }
+            Message::CloseAddAppDialog => self.add_app_open = false,
+            Message::StartupChanged(result) => {
+                if let Err(err) = result {
+                    self.sender.toast(err);
+                }
+                self.refresh_startup();
+            }
+
+            // Preferences & graph range
+            Message::SetGraphRange(range) => {
+                self.settings.graph_range = range;
+                self.settings.save();
+            }
+            Message::OpenPreferences => self.preferences_open = true,
+            Message::ClosePreferences => self.preferences_open = false,
+            Message::SetResourcesInterval(secs) => {
+                self.settings.resources_interval = secs;
+                self.settings.save();
+            }
+            Message::SetProcessesInterval(secs) => {
+                self.settings.processes_interval = secs;
+                self.settings.save();
+            }
+            Message::SetBinaryUnits(binary) => {
+                self.settings.binary_units = binary;
+                format::set_binary(binary);
+                self.settings.save();
+            }
+            Message::SetShowAllProcesses(all) => {
+                self.settings.show_all_processes = all;
+                self.settings.save();
+                self.rebuild_process_rows();
+            }
+
+            // Confirmation dialog
+            Message::ConfirmProceed => {
+                if let Some(action) = self.confirm.take() {
+                    match action {
+                        ConfirmAction::SignalProcess { pids, name, signal } => {
+                            self.send_signal(&pids, &name, signal);
+                            self.trigger_sample();
+                        }
+                        ConfirmAction::RemoveStartup(entry) => {
+                            self.sender
+                                .spawn_blocking(move || {
+                                    Message::StartupChanged(
+                                        autostart::remove(&entry).map_err(|e| e.to_string()),
+                                    )
+                                })
+                                .detach();
+                        }
+                    }
+                }
+            }
+            Message::ConfirmCancel => self.confirm = None,
+        }
+    }
+
+    fn body(&self, cx: &Context) -> Body<Message> {
+        let interval_secs = self.settings.resources_interval;
+        let side = sidebar::view(
+            &self.system,
+            &self.history,
+            &self.active_page,
+            self.settings.graph_range,
+            interval_secs,
+            self.systemd_available,
+        );
+
+        let win_w = cx
+            .size()
+            .map_or(self.settings.window_width as f32, |(w, _)| w);
+        let docked_side = if cx.sidebar_open() && !cx.sidebar_floating() {
+            280.0
+        } else {
+            0.0
+        };
+        let docked_info = if self.details_open && !cx.info_floating() {
+            340.0
+        } else {
+            0.0
+        };
+        let content_width = (win_w - docked_side - docked_info).max(320.0);
+
+        let page = match &self.active_page {
+            PageId::Processes => processes::page(processes::ProcessesProps {
+                rows: &self.process_rows,
+                total_processes: self.processes.len(),
+                system: &self.system,
+                arrangement: self.settings.arrangement,
+                search_open: self.process_search_open,
+                search_query: &self.process_search_query,
+                sort: self.process_sort,
+                selected: self.selected_process.as_ref(),
+                content_width,
+                narrow: cx.narrow(),
+                style: cx.style(),
+            }),
+            PageId::Services => services::page(services::ServicesProps {
+                all_rows: &self.service_rows,
+                visible_rows: &self.service_visible,
+                scope: self.service_scope,
+                filter: self.service_filter,
+                search_open: self.service_search_open,
+                search_query: &self.service_search_query,
+                sort: self.service_sort,
+                selected: self.selected_service.as_deref(),
+                loading: self.services_loading,
+                error: self.services_error.as_deref(),
+                content_width,
+                narrow: cx.narrow(),
+            }),
+            PageId::Startup => startup::page(startup::StartupProps {
+                entries: &self.startup_entries,
+                start_times: &self.startup_times,
+                boot: self.boot_times.as_ref(),
+                slowest: &self.slowest_services,
+            }),
+            PageId::Cpu => performance::cpu_page(
+                &self.system,
+                &self.processes,
+                &self.history,
+                self.settings.graph_range,
+                interval_secs,
+            ),
+            PageId::Memory => performance::memory_page(
+                &self.system,
+                &self.processes,
+                &self.history,
+                self.settings.graph_range,
+                interval_secs,
+            ),
+            PageId::Disk(name) => performance::disk_page(
+                name,
+                &self.system,
+                &self.history,
+                self.settings.graph_range,
+                interval_secs,
+            ),
+            PageId::Network(name) => performance::network_page(
+                name,
+                &self.system,
+                &self.history,
+                self.settings.graph_range,
+                interval_secs,
+            ),
+            PageId::Gpu(slot) => performance::gpu_page(
+                slot,
+                &self.system,
+                &self.processes,
+                &self.history,
+                self.settings.graph_range,
+                interval_secs,
+            ),
+        };
+
+        let proc_det = self
+            .process_details_cache
+            .as_ref()
+            .filter(|(k, _)| self.selected_process.as_ref() == Some(k))
+            .map(|(_, d)| d);
+        let svc_det = self
+            .service_details_cache
+            .as_ref()
+            .filter(|(u, _)| self.selected_service.as_deref() == Some(u.as_str()))
+            .map(|(_, d)| d);
+
+        let info_panel = details::view(details::DetailsProps {
+            active_page: &self.active_page,
+            selected_process: self.selected_process_row(),
+            process_details: proc_det,
+            details_tab: self.details_tab,
+            selected_service: self.selected_service_row(),
+            service_scope: self.service_scope,
+            service_details: svc_det,
+            service_log: &self.service_log_snippet,
+            history: &self.history,
+            range: self.settings.graph_range,
+            interval_secs,
+        });
+
+        let mut body = Body::sidebar(side, page)
+            .window_title("Locus")
+            .sidebar_width(256.0, 296.0)
+            .info(info_panel)
+            .info_width(310.0, 380.0)
+            .info_open(self.details_open, Message::ToggleDetails)
+            .on_window_change(Message::WindowChanged)
+            .menu(vec![vec![MenuItem::new(
+                gettext("Preferences"),
+                Message::OpenPreferences,
+            )]])
+            .shortcut("<Control>comma", Message::OpenPreferences)
+            .shortcut(
+                "<Control>f",
+                match self.active_page {
+                    PageId::Services => Message::ToggleServiceSearch,
+                    _ => Message::ToggleProcessSearch,
+                },
+            )
+            .shortcut("<Alt>1", Message::SelectPage(PageId::Processes))
+            .shortcut("<Alt>2", Message::SelectPage(PageId::Services))
+            .shortcut("<Alt>3", Message::SelectPage(PageId::Startup))
+            .shortcut("<Alt>4", Message::SelectPage(PageId::Cpu))
+            .shortcut("<Alt>5", Message::SelectPage(PageId::Memory));
+
+        if self.preferences_open {
+            body = body.over([preferences::dialog(&self.settings)]);
+        }
+        if self.add_app_open {
+            body = body.over([startup::add_app_dialog(
+                &self.installed_apps,
+                &self.add_app_query,
+            )]);
+        }
+        if let Some(modal) = &self.full_log {
+            body = body.over([details::full_log_dialog(modal)]);
+        }
+        if let Some(action) = &self.confirm {
+            body = body.over([self.render_confirm(action)]);
+        }
+
+        body
+    }
+
+    fn subscriptions(&self, _cx: &Context) -> Vec<Subscription<Message>> {
+        vec![Subscription::new(
+            self.current_interval(),
+            |period, sender| sender.every(period, Message::Tick),
+        )]
+    }
+}
