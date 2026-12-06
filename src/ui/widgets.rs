@@ -9,10 +9,9 @@ use crate::ui::palette;
 use gettextrs::gettext;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
-    Align, Font, Insets, Paint, Section, Toggle, View, WidgetInput, WidgetLayout, WidgetLook,
+    Align, Font, Insets, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
     column, desktop_icon, empty, icon, label, level_bar, list_row, overlay, paint, row, section,
     style::{DIM, Style},
-    toggle_group,
 };
 
 /// A compact HIG stat card with dimmed caption and tabular value (optionally selectable).
@@ -105,30 +104,21 @@ pub fn segment_bar<M: 'static>(segments: &[(String, f64, Color)], total: f64) ->
         .into()
 }
 
-/// Shared 1 min / 2 min / 5 min graph range selector for performance toolbars.
-pub fn range_switcher(active: GraphRange) -> View<Message> {
-    let index = match active {
-        GraphRange::OneMinute => 0,
-        GraphRange::TwoMinutes => 1,
-        GraphRange::FiveMinutes => 2,
+/// Shared 1 min / 2 min / 5 min toolbar buttons for performance pages.
+pub fn range_buttons(active: GraphRange) -> [View<Message>; 3] {
+    let make = |text: String, range: GraphRange| -> View<Message> {
+        let btn = button(text).small().on_press(Message::SetGraphRange(range));
+        if range == active {
+            btn.into()
+        } else {
+            btn.flat().into()
+        }
     };
-    toggle_group(
-        [
-            Toggle::text(
-                gettext("1 min"),
-                Message::SetGraphRange(GraphRange::OneMinute),
-            ),
-            Toggle::text(
-                gettext("2 min"),
-                Message::SetGraphRange(GraphRange::TwoMinutes),
-            ),
-            Toggle::text(
-                gettext("5 min"),
-                Message::SetGraphRange(GraphRange::FiveMinutes),
-            ),
-        ],
-        Some(index),
-    )
+    [
+        make(gettext("1 min"), GraphRange::OneMinute),
+        make(gettext("2 min"), GraphRange::TwoMinutes),
+        make(gettext("5 min"), GraphRange::FiveMinutes),
+    ]
 }
 
 /// Renders an app icon by desktop icon name, falling back to a clean symbolic icon.

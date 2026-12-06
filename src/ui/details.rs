@@ -9,9 +9,9 @@ use crate::systemd::{Action as ServiceAction, Scope as ServiceScope, ServiceDeta
 use crate::ui::{graph, palette};
 use gettextrs::gettext;
 use meridian_toolkit::{
-    Align, Axis, BadgeKind, Font, Insets, Toggle, View, WidgetInput, WidgetLayout, WidgetLook,
-    badge, button, card_list, column, dialog, empty_state, label, list_row, log_view, row, scroll,
-    search_entry, section, style::DIM, toggle_group, wrap_box,
+    Align, Axis, BadgeKind, Font, Insets, View, WidgetInput, WidgetLayout, WidgetLook, badge,
+    button, card_list, column, dialog, empty_state, label, list_row, log_view, row, scroll,
+    search_entry, section, style::DIM, view_switcher, wrap_box,
 };
 
 pub struct DetailsProps<'a> {
@@ -52,23 +52,22 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
         DetailsTab::Files => 2,
         DetailsTab::Network => 3,
     };
-    let tabs = toggle_group(
+    let tabs = view_switcher(
         [
-            Toggle::text(
-                gettext("Overview"),
-                Message::SetDetailsTab(DetailsTab::Overview),
-            ),
-            Toggle::text(
-                gettext("Threads"),
-                Message::SetDetailsTab(DetailsTab::Threads),
-            ),
-            Toggle::text(gettext("Files"), Message::SetDetailsTab(DetailsTab::Files)),
-            Toggle::text(
-                gettext("Network"),
-                Message::SetDetailsTab(DetailsTab::Network),
-            ),
+            gettext("Overview"),
+            gettext("Threads"),
+            gettext("Files"),
+            gettext("Network"),
         ],
-        Some(tab_idx),
+        tab_idx,
+        |picked| {
+            Message::SetDetailsTab(match picked {
+                1 => DetailsTab::Threads,
+                2 => DetailsTab::Files,
+                3 => DetailsTab::Network,
+                _ => DetailsTab::Overview,
+            })
+        },
     );
 
     let pids: Vec<u32> = proc.pids.iter().map(|(p, _)| *p).collect();

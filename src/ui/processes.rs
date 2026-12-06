@@ -6,19 +6,18 @@ use crate::sampler::System;
 use crate::settings::ProcessArrangement;
 use crate::state::{Message, ProcessRow, ProcessRowKey};
 use crate::ui::widgets::{app_icon, heat_cell};
-use gettextrs::{gettext, ngettext};
+use gettextrs::gettext;
 use meridian_toolkit::{
-    Align, Font, Insets, MenuItem, Page, Sorted, TableColumn, Toggle, TreeRow, View, WidgetAccess,
-    WidgetInput, WidgetLayout, WidgetLook, column, empty_state, icon_button, label, menu, row,
-    search_bar, search_entry,
+    Align, Font, Insets, MenuItem, Page, Sorted, TableColumn, TreeRow, View, WidgetAccess,
+    WidgetInput, WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu,
+    row, search_bar, search_entry,
     style::{DIM, Style},
-    table, toggle_group,
+    table, view_switcher,
 };
 use std::rc::Rc;
 
 pub struct ProcessesProps<'a> {
     pub rows: &'a [ProcessRow],
-    pub total_processes: usize,
     pub system: &'a System,
     pub arrangement: ProcessArrangement,
     pub search_open: bool,
@@ -31,36 +30,11 @@ pub struct ProcessesProps<'a> {
 }
 
 pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
-    let subtitle = if props.search_query.trim().is_empty() {
-        let count = u32::try_from(props.total_processes).unwrap_or(u32::MAX);
-        ngettext("{n} process", "{n} processes", count)
-            .replace("{n}", &props.total_processes.to_string())
-    } else {
-        format!("{} / {}", props.rows.len(), props.total_processes)
-    };
-
     let arr_index = match props.arrangement {
         ProcessArrangement::Apps => 0,
         ProcessArrangement::Tree => 1,
         ProcessArrangement::All => 2,
     };
-    let arrangement_toggle = toggle_group(
-        [
-            Toggle::text(
-                gettext("Apps"),
-                Message::SetArrangement(ProcessArrangement::Apps),
-            ),
-            Toggle::text(
-                gettext("Tree"),
-                Message::SetArrangement(ProcessArrangement::Tree),
-            ),
-            Toggle::text(
-                gettext("All"),
-                Message::SetArrangement(ProcessArrangement::All),
-            ),
-        ],
-        Some(arr_index),
-    );
 
     let search_btn = icon_button("system-search-symbolic", gettext("Search"))
         .on_press(Message::ToggleProcessSearch);
@@ -86,18 +60,41 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
     let mut page = Page::new(content)
         .key("processes")
         .title(gettext("Processes"))
-        .subtitle(subtitle)
         .action(search_btn);
 
     let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
+        let switcher = view_switcher(
+            [gettext("Apps"), gettext("Tree"), gettext("All")],
+            arr_index,
+            |picked| match picked {
+                1 => Message::SetArrangement(ProcessArrangement::Tree),
+                2 => Message::SetArrangement(ProcessArrangement::All),
+                _ => Message::SetArrangement(ProcessArrangement::Apps),
+            },
+        );
         pinned_items.push(
-            arrangement_toggle
+            switcher
                 .align(Align::Center, Align::Center)
                 .margin(Insets::xy(12.0, 4.0)),
         );
     } else {
-        page = page.leading(arrangement_toggle);
+        for (idx, (name, arr)) in [
+            (gettext("Apps"), ProcessArrangement::Apps),
+            (gettext("Tree"), ProcessArrangement::Tree),
+            (gettext("All"), ProcessArrangement::All),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let btn = button(name).small().on_press(Message::SetArrangement(arr));
+            let view: View<Message> = if idx == arr_index {
+                btn.into()
+            } else {
+                btn.flat().into()
+            };
+            page = page.leading(view);
+        }
     }
 
     if props.search_open {
@@ -120,16 +117,15 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
 fn header_with_total(total: String, title: String) -> View<Message> {
     column![
         label(total)
-            .font(Font::SMALL.tabular())
+            .font(Font::BODY.size(10.0).tabular())
             .opacity(DIM)
             .align(Align::End, Align::Center),
         label(title)
-            .font(Font::HEADING)
+            .font(Font::HEADING.size(12.0))
             .align(Align::End, Align::Center),
     ]
     .spacing(0.0)
     .align(Align::End, Align::Center)
-    .padding(Insets::y(1.0))
     .into()
 }
 
@@ -216,8 +212,9 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         .selected
         .and_then(|key| rows.iter().position(|r| &r.key == key));
     let style = *props.style;
-    let is_tree =
-        props.search_query.trim().is_empty() && props.arrangement != ProcessArrangement::All;
+    let is_tree = props.search_query.trim().is_empty()
+        && props.arrangement != ProcessArrangement::All
+        && rows.iter().any(|r| r.expanded.is_some());
 
     let rows_for_cells = Rc::clone(&rows);
     let rows_for_tree = Rc::clone(&rows);
@@ -295,7 +292,13 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         });
     }
 
-    View::from(tbl).on_hover(Message::ProcessTableHovered)
+    column![
+        View::from(tbl)
+            .expand()
+            .on_hover(Message::ProcessTableHovered)
+    ]
+    .padding(Insets::x(12.0))
+    .into()
 }
 
 fn name_cell(item: &ProcessRow) -> View<Message> {

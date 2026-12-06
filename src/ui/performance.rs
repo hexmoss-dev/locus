@@ -9,7 +9,7 @@ use crate::state::{History, Message};
 use crate::ui::graph::{self, GraphSeries};
 use crate::ui::palette;
 use crate::ui::widgets::{
-    file_systems_section, range_switcher, segment_bar, stat_card, top_processes_section,
+    file_systems_section, range_buttons, segment_bar, stat_card, top_processes_section,
 };
 use gettextrs::gettext;
 use meridian_toolkit::{Page, Section, View, empty_state, section, sections, wrap_box};
@@ -49,7 +49,7 @@ pub fn cpu_page(
         )],
     );
 
-    let mut page_sections: Vec<Section<Message>> = vec![section("").content(main_chart)];
+    let mut page_sections: Vec<Section<Message>> = vec![section(subtitle).content(main_chart)];
 
     // Per-core responsive grid (adapts from 1 col on phone to 2-4 on tablet to 4-8 on desktop).
     if system.cores.len() > 1 {
@@ -143,11 +143,13 @@ pub fn cpu_page(
         }
     }
 
+    let [r1, r2, r3] = range_buttons(range);
     Page::scrolled(sections(page_sections))
         .key("cpu")
         .title(gettext("CPU"))
-        .subtitle(subtitle)
-        .action(range_switcher(range))
+        .action(r1)
+        .action(r2)
+        .action(r3)
 }
 
 pub fn memory_page(
@@ -247,7 +249,7 @@ pub fn memory_page(
         .item_width(170.0, 260.0);
 
     let mut page_sections: Vec<Section<Message>> = vec![
-        section("").content(main_chart),
+        section(format::used_of(mem.used, mem.total)).content(main_chart),
         section(gettext("Composition")).content(composition),
         section(gettext("Details")).content(stats_grid),
     ];
@@ -266,11 +268,13 @@ pub fn memory_page(
         }
     }
 
+    let [r1, r2, r3] = range_buttons(range);
     Page::scrolled(sections(page_sections))
         .key("memory")
         .title(gettext("Memory"))
-        .subtitle(format::used_of(mem.used, mem.total))
-        .action(range_switcher(range))
+        .action(r1)
+        .action(r2)
+        .action(r3)
 }
 
 pub fn disk_page(
@@ -378,8 +382,14 @@ fn disk_page_view(
         .grid_spacing(10.0, 10.0)
         .item_width(150.0, 240.0);
 
+    let subtitle = disk
+        .model
+        .as_deref()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format::size(disk.size));
+
     let mut page_sections: Vec<Section<Message>> = vec![
-        section("").content(main_chart),
+        section(subtitle).content(main_chart),
         section(gettext("Details")).content(stats_grid),
     ];
 
@@ -399,17 +409,13 @@ fn disk_page_view(
         }
     }
 
-    let subtitle = disk
-        .model
-        .as_deref()
-        .map(str::to_owned)
-        .unwrap_or_else(|| format::size(disk.size));
-
+    let [r1, r2, r3] = range_buttons(range);
     Page::scrolled(sections(page_sections))
         .key(format!("disk-{}", disk.name))
         .title(disk.name.to_string())
-        .subtitle(subtitle)
-        .action(range_switcher(range))
+        .action(r1)
+        .action(r2)
+        .action(r3)
 }
 
 pub fn network_page(
@@ -524,14 +530,16 @@ fn network_page_view(
         LinkKind::Virtual => gettext("Network"),
     };
 
+    let [r1, r2, r3] = range_buttons(range);
     Page::scrolled(sections([
-        section("").content(main_chart),
+        section(link.name.to_string()).content(main_chart),
         section(gettext("Details")).content(stats_grid),
     ]))
     .key(format!("net-{}", link.name))
     .title(title)
-    .subtitle(link.name.to_string())
-    .action(range_switcher(range))
+    .action(r1)
+    .action(r2)
+    .action(r3)
 }
 
 pub fn gpu_page(
@@ -600,7 +608,13 @@ fn gpu_page_view(
 
     let main_chart = graph::chart(&series, 100.0, slots, 190.0, "100%".to_owned(), legend);
 
-    let mut page_sections: Vec<Section<Message>> = vec![section("").content(main_chart)];
+    let subtitle = gpu
+        .name
+        .as_deref()
+        .map(str::to_owned)
+        .unwrap_or_else(|| gpu.slot.to_string());
+
+    let mut page_sections: Vec<Section<Message>> = vec![section(subtitle).content(main_chart)];
 
     if !gpu.engines.is_empty() {
         let engine_cards: Vec<View<Message>> = gpu
@@ -660,15 +674,11 @@ fn gpu_page_view(
         }
     }
 
-    let subtitle = gpu
-        .name
-        .as_deref()
-        .map(str::to_owned)
-        .unwrap_or_else(|| gpu.slot.to_string());
-
+    let [r1, r2, r3] = range_buttons(range);
     Page::scrolled(sections(page_sections))
         .key(format!("gpu-{}", gpu.slot))
         .title(gettext("GPU"))
-        .subtitle(subtitle)
-        .action(range_switcher(range))
+        .action(r1)
+        .action(r2)
+        .action(r3)
 }

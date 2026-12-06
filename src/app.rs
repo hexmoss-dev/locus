@@ -828,7 +828,6 @@ impl App for LocusApp {
         let page = match &self.active_page {
             PageId::Processes => processes::page(processes::ProcessesProps {
                 rows: &self.process_rows,
-                total_processes: self.processes.len(),
                 system: &self.system,
                 arrangement: self.settings.arrangement,
                 search_open: self.process_search_open,
