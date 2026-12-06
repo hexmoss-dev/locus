@@ -24,16 +24,16 @@ pub struct StartupProps<'a> {
 }
 
 pub fn page(props: StartupProps<'_>) -> Page<Message> {
-    let subtitle = props
+    let boot_label = props
         .boot
         .map(|b| {
             format!(
                 "{}: {}",
-                gettext("Last boot"),
+                gettext("Boot Time"),
                 format::seconds(b.total().as_secs_f64())
             )
         })
-        .unwrap_or_else(|| gettext("Session autostart apps"));
+        .unwrap_or_else(|| gettext("Boot Time"));
 
     let add_btn = button(gettext("Add App…"))
         .suggested()
@@ -82,7 +82,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
             let grid = wrap_box(cards)
                 .grid_spacing(10.0, 10.0)
                 .item_width(130.0, 220.0);
-            page_sections.push(section(gettext("Boot Time")).content(grid));
+            page_sections.push(section(boot_label).content(grid));
         }
     }
 
@@ -159,7 +159,6 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
     Page::scrolled(sections(page_sections))
         .key("startup")
         .title(gettext("Startup"))
-        .subtitle(subtitle)
         .action(add_btn)
 }
 

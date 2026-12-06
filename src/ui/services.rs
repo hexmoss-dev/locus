@@ -6,9 +6,9 @@ use crate::state::{Message, ServiceFilter, ServiceRow};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope};
 use gettextrs::{gettext, ngettext};
 use meridian_toolkit::{
-    Align, BadgeKind, Font, MenuItem, Page, Sorted, TableColumn, Toggle, View, WidgetAccess,
-    WidgetInput, WidgetLayout, WidgetLook, badge, banner, column, dropdown, empty_state,
-    icon_button, label, menu, search_bar, search_entry, style::DIM, table, toggle_group,
+    Align, BadgeKind, Font, Insets, MenuItem, Page, Sorted, TableColumn, View, WidgetAccess,
+    WidgetInput, WidgetLayout, WidgetLook, badge, banner, button, column, dropdown, empty_state,
+    icon_button, label, menu, search_bar, search_entry, style::DIM, table, view_switcher,
 };
 use std::rc::Rc;
 
@@ -75,56 +75,13 @@ pub fn filter_and_sort(
 }
 
 pub fn page(props: ServicesProps<'_>) -> Page<Message> {
-    let running = props
-        .all_rows
-        .iter()
-        .filter(|r| r.state.active == "active")
-        .count();
     let failed = props
         .all_rows
         .iter()
         .filter(|r| r.state.active == "failed")
         .count();
 
-    let subtitle = if failed > 0 {
-        format!(
-            "{} · {}",
-            ngettext(
-                "{n} running",
-                "{n} running",
-                u32::try_from(running).unwrap_or(u32::MAX)
-            )
-            .replace("{n}", &running.to_string()),
-            ngettext(
-                "{n} failed",
-                "{n} failed",
-                u32::try_from(failed).unwrap_or(u32::MAX)
-            )
-            .replace("{n}", &failed.to_string()),
-        )
-    } else {
-        ngettext(
-            "{n} running",
-            "{n} running",
-            u32::try_from(running).unwrap_or(u32::MAX),
-        )
-        .replace("{n}", &running.to_string())
-    };
-
     let scope_idx = usize::from(props.scope == ServiceScope::User);
-    let scope_toggle = toggle_group(
-        [
-            Toggle::text(
-                gettext("System"),
-                Message::SetServiceScope(ServiceScope::System),
-            ),
-            Toggle::text(
-                gettext("User"),
-                Message::SetServiceScope(ServiceScope::User),
-            ),
-        ],
-        Some(scope_idx),
-    );
 
     let filter_choices = vec![
         gettext("All"),
@@ -168,19 +125,39 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
     let mut page = Page::new(content)
         .key("services")
         .title(gettext("Services"))
-        .subtitle(subtitle)
         .action(filter_dd)
         .action(search_btn);
 
     let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
+        let switcher = view_switcher([gettext("System"), gettext("User")], scope_idx, |picked| {
+            Message::SetServiceScope(if picked == 1 {
+                ServiceScope::User
+            } else {
+                ServiceScope::System
+            })
+        });
         pinned_items.push(
-            scope_toggle
+            switcher
                 .align(Align::Center, Align::Center)
-                .margin(meridian_toolkit::Insets::xy(12.0, 4.0)),
+                .margin(Insets::xy(12.0, 4.0)),
         );
     } else {
-        page = page.leading(scope_toggle);
+        for (idx, (name, sc)) in [
+            (gettext("System"), ServiceScope::System),
+            (gettext("User"), ServiceScope::User),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let btn = button(name).small().on_press(Message::SetServiceScope(sc));
+            let view: View<Message> = if idx == scope_idx {
+                btn.into()
+            } else {
+                btn.flat().into()
+            };
+            page = page.leading(view);
+        }
     }
     if failed > 0 && props.filter != ServiceFilter::Failed {
         let msg = ngettext(
@@ -242,76 +219,82 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
     let rows_cells = Rc::clone(&rows);
     let rows_menu = Rc::clone(&rows);
 
-    table(columns, rows.len(), move |row_idx, col_idx| {
-        let Some(item) = rows_cells.get(row_idx) else {
-            return label("").into();
-        };
-        match col_idx {
-            0 => column![
-                label(item.state.name.trim_end_matches(".service"))
-                    .font(Font::BODY)
-                    .ellipsize()
-                    .align(Align::Start, Align::Center),
-                label(item.state.description.clone())
+    column![
+        View::from(
+            table(columns, rows.len(), move |row_idx, col_idx| {
+                let Some(item) = rows_cells.get(row_idx) else {
+                    return label("").into();
+                };
+                match col_idx {
+                    0 => column![
+                        label(item.state.name.trim_end_matches(".service"))
+                            .font(Font::BODY)
+                            .ellipsize()
+                            .align(Align::Start, Align::Center),
+                        label(item.state.description.clone())
+                            .font(Font::SMALL)
+                            .opacity(DIM)
+                            .ellipsize()
+                            .align(Align::Start, Align::Center),
+                    ]
+                    .spacing(1.0)
+                    .align(Align::Fill, Align::Center)
+                    .into(),
+                    1 => {
+                        let kind = match item.state.active.as_str() {
+                            "active" => BadgeKind::Success,
+                            "failed" => BadgeKind::Error,
+                            "activating" | "deactivating" => BadgeKind::Warning,
+                            _ => BadgeKind::Neutral,
+                        };
+                        let text = if item.state.sub.is_empty() || item.state.sub == "dead" {
+                            item.state.active.clone()
+                        } else {
+                            format!("{} ({})", item.state.active, item.state.sub)
+                        };
+                        badge(text, kind).align(Align::Start, Align::Center)
+                    }
+                    2 if show_startup => label(if item.state.file_state.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        item.state.file_state.clone()
+                    })
                     .font(Font::SMALL)
                     .opacity(DIM)
                     .ellipsize()
-                    .align(Align::Start, Align::Center),
-            ]
-            .spacing(1.0)
-            .align(Align::Fill, Align::Center)
-            .into(),
-            1 => {
-                let kind = match item.state.active.as_str() {
-                    "active" => BadgeKind::Success,
-                    "failed" => BadgeKind::Error,
-                    "activating" | "deactivating" => BadgeKind::Warning,
-                    _ => BadgeKind::Neutral,
-                };
-                let text = if item.state.sub.is_empty() || item.state.sub == "dead" {
-                    item.state.active.clone()
-                } else {
-                    format!("{} ({})", item.state.active, item.state.sub)
-                };
-                badge(text, kind).align(Align::Start, Align::Center)
-            }
-            2 if show_startup => label(if item.state.file_state.is_empty() {
-                "—".to_owned()
-            } else {
-                item.state.file_state.clone()
+                    .align(Align::Start, Align::Center)
+                    .into(),
+                    _ => {
+                        let text = if item.memory == 0 {
+                            "—".to_owned()
+                        } else {
+                            format::size(item.memory)
+                        };
+                        label(text)
+                            .font(Font::BODY.tabular())
+                            .align(Align::End, Align::Center)
+                            .into()
+                    }
+                }
             })
-            .font(Font::SMALL)
-            .opacity(DIM)
-            .ellipsize()
-            .align(Align::Start, Align::Center)
-            .into(),
-            _ => {
-                let text = if item.memory == 0 {
-                    "—".to_owned()
-                } else {
-                    format::size(item.memory)
+            .row_height(42.0)
+            .sorted(Some(props.sort), Message::ServiceSortChanged)
+            .selected(move |idx| selected_idx == Some(idx))
+            .on_press(|idx, _| Message::ServiceRowPressed(idx))
+            .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
+            .each_row(move |idx, row_view| {
+                let Some(item) = rows_menu.get(idx).cloned() else {
+                    return row_view;
                 };
-                label(text)
-                    .font(Font::BODY.tabular())
-                    .align(Align::End, Align::Center)
-                    .into()
-            }
-        }
-    })
-    .row_height(42.0)
-    .sorted(Some(props.sort), Message::ServiceSortChanged)
-    .selected(move |idx| selected_idx == Some(idx))
-    .on_press(|idx, _| Message::ServiceRowPressed(idx))
-    .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
-    .each_row(move |idx, row_view| {
-        let Some(item) = rows_menu.get(idx).cloned() else {
-            return row_view;
-        };
-        let unit_name = item.state.name.clone();
-        row_view
-            .context_menu(move || service_context_menu(scope, &item))
-            .accessible_name(unit_name)
-    })
+                let unit_name = item.state.name.clone();
+                row_view
+                    .context_menu(move || service_context_menu(scope, &item))
+                    .accessible_name(unit_name)
+            }),
+        )
+        .expand()
+    ]
+    .padding(Insets::x(12.0))
     .into()
 }
 
