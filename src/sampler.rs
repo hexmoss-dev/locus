@@ -1,5 +1,5 @@
 //! Reads the state of the machine from /proc and /sys. Runs on a worker thread: nothing in
-//! here touches GTK, and a [`Sampler`] moves to the worker and back for each reading.
+//! here touches the UI, and a [`Sampler`] moves to the worker and back for each reading.
 
 use crate::gpu::{self, Gpu};
 use crate::procfs::{self, CpuTimes, DiskCounters, Memory};

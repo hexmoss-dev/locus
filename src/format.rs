@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn rates_and_amounts() {
-        // GLib keeps a number and its unit together with a no-break space.
+        // Numbers and their units are joined by a no-break space so they wrap together.
         assert_eq!(rate(1_572_864.0), "1.5\u{a0}MiB/s");
         assert_eq!(
             used_of(5_583_457_485, 17_179_869_184),
