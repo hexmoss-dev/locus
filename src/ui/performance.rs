@@ -7,20 +7,29 @@ use crate::sampler::{Disk, Link, LinkKind, ProcessSample, System};
 use crate::settings::GraphRange;
 use crate::state::{History, Message};
 use crate::ui::graph::{self, GraphSeries};
-use crate::ui::palette;
+use crate::ui::palette::Palette;
 use crate::ui::widgets::{
-    file_systems_section, range_buttons, segment_bar, stat_card, top_processes_section,
+    file_systems_section, segment_bar, stat_card, top_processes_section, with_range_controls,
 };
 use gettextrs::gettext;
 use meridian_toolkit::{Page, Section, View, empty_state, section, sections, wrap_box};
 
-pub fn cpu_page(
-    system: &System,
-    processes: &[ProcessSample],
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
-) -> Page<Message> {
+pub struct PerformanceContext<'a> {
+    pub system: &'a System,
+    pub history: &'a History,
+    pub range: GraphRange,
+    pub interval_secs: u32,
+    pub narrow: bool,
+    pub palette: &'a Palette,
+}
+
+pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Page<Message> {
+    let system = ctx.system;
+    let history = ctx.history;
+    let range = ctx.range;
+    let interval_secs = ctx.interval_secs;
+    let narrow = ctx.narrow;
+    let palette = ctx.palette;
     let slots = history.slots(range, interval_secs);
     let points = history.cpu.window(slots);
     let subtitle = system
@@ -32,7 +41,7 @@ pub fn cpu_page(
     let main_chart = graph::chart(
         &[GraphSeries {
             values: &points,
-            color: palette::CPU_COLOR,
+            color: palette.cpu,
             fill: true,
         }],
         100.0,
@@ -45,7 +54,7 @@ pub fn cpu_page(
                 gettext("Utilization"),
                 format::percent(system.cpu, 1)
             ),
-            palette::CPU_COLOR,
+            palette.cpu,
         )],
     );
 
@@ -70,7 +79,7 @@ pub fn cpu_page(
                     100.0,
                     slots,
                     54.0,
-                    palette::CPU_COLOR,
+                    palette.cpu,
                 )
             })
             .collect();
@@ -125,7 +134,7 @@ pub fn cpu_page(
     }
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(150.0, 240.0);
+        .item_width(150.0, 340.0);
     page_sections.push(section(gettext("Details")).content(stats_grid));
 
     // Top CPU processes
@@ -143,22 +152,22 @@ pub fn cpu_page(
         }
     }
 
-    let [r1, r2, r3] = range_buttons(range);
-    Page::scrolled(sections(page_sections))
-        .key("cpu")
-        .title(gettext("CPU"))
-        .action(r1)
-        .action(r2)
-        .action(r3)
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key("cpu")
+            .title(gettext("CPU")),
+        range,
+        narrow,
+    )
 }
 
-pub fn memory_page(
-    system: &System,
-    processes: &[ProcessSample],
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
-) -> Page<Message> {
+pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Page<Message> {
+    let system = ctx.system;
+    let history = ctx.history;
+    let range = ctx.range;
+    let interval_secs = ctx.interval_secs;
+    let narrow = ctx.narrow;
+    let palette = ctx.palette;
     let mem = &system.memory;
     let slots = history.slots(range, interval_secs);
     let ram_pts = history.memory.window(slots);
@@ -167,23 +176,23 @@ pub fn memory_page(
 
     let mut series = vec![GraphSeries {
         values: &ram_pts,
-        color: palette::MEMORY_COLOR,
+        color: palette.memory,
         fill: true,
     }];
     let mut legend = vec![(
         format!("{} {}", gettext("Memory"), format::percent(ram_pct, 1)),
-        palette::MEMORY_COLOR,
+        palette.memory,
     )];
     if mem.swap_total > 0 {
         let swap_pct = format::share(mem.swap_used, mem.swap_total);
         series.push(GraphSeries {
             values: &swap_pts,
-            color: palette::SWAP_COLOR,
+            color: palette.swap,
             fill: false,
         });
         legend.push((
             format!("{} {}", gettext("Swap"), format::percent(swap_pct, 1)),
-            palette::SWAP_COLOR,
+            palette.swap,
         ));
     }
 
@@ -195,12 +204,12 @@ pub fn memory_page(
             (
                 format!("{}: {}", gettext("In Use"), format::size(mem.used)),
                 mem.used as f64,
-                palette::SEGMENT_ACTIVE,
+                palette.segment_active,
             ),
             (
                 format!("{}: {}", gettext("Cached"), format::size(mem.cache)),
                 mem.cache as f64,
-                palette::SEGMENT_CACHED,
+                palette.segment_cached,
             ),
             (
                 format!("{}: {}", gettext("Free"), format::size(free)),
@@ -246,7 +255,7 @@ pub fn memory_page(
 
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(170.0, 260.0);
+        .item_width(170.0, 340.0);
 
     let mut page_sections: Vec<Section<Message>> = vec![
         section(format::used_of(mem.used, mem.total)).content(main_chart),
@@ -268,23 +277,22 @@ pub fn memory_page(
         }
     }
 
-    let [r1, r2, r3] = range_buttons(range);
-    Page::scrolled(sections(page_sections))
-        .key("memory")
-        .title(gettext("Memory"))
-        .action(r1)
-        .action(r2)
-        .action(r3)
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key("memory")
+            .title(gettext("Memory")),
+        range,
+        narrow,
+    )
 }
 
-pub fn disk_page(
-    disk_name: &str,
-    system: &System,
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
-) -> Page<Message> {
-    let Some(disk) = system.disks.iter().find(|d| d.name.as_ref() == disk_name) else {
+pub fn disk_page(ctx: &PerformanceContext<'_>, disk_name: &str) -> Page<Message> {
+    let Some(disk) = ctx
+        .system
+        .disks
+        .iter()
+        .find(|d| d.name.as_ref() == disk_name)
+    else {
         return Page::new(
             empty_state("drive-harddisk-symbolic", gettext("Disk Disconnected"))
                 .description(disk_name.to_owned()),
@@ -292,16 +300,16 @@ pub fn disk_page(
         .key(format!("disk-{disk_name}"))
         .title(disk_name.to_owned());
     };
-    disk_page_view(disk, system, history, range, interval_secs)
+    disk_page_view(ctx, disk)
 }
 
-fn disk_page_view(
-    disk: &Disk,
-    system: &System,
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
-) -> Page<Message> {
+fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
+    let system = ctx.system;
+    let history = ctx.history;
+    let range = ctx.range;
+    let interval_secs = ctx.interval_secs;
+    let narrow = ctx.narrow;
+    let palette = ctx.palette;
     let slots = history.slots(range, interval_secs);
     let read_pts = history
         .disk_read
@@ -319,12 +327,12 @@ fn disk_page_view(
         &[
             GraphSeries {
                 values: &read_pts,
-                color: palette::DISK_READ_COLOR,
+                color: palette.disk_read,
                 fill: true,
             },
             GraphSeries {
                 values: &write_pts,
-                color: palette::DISK_WRITE_COLOR,
+                color: palette.disk_write,
                 fill: false,
             },
         ],
@@ -335,11 +343,11 @@ fn disk_page_view(
         vec![
             (
                 format!("{}: {}", gettext("Read"), format::rate(disk.read)),
-                palette::DISK_READ_COLOR,
+                palette.disk_read,
             ),
             (
                 format!("{}: {}", gettext("Write"), format::rate(disk.written)),
-                palette::DISK_WRITE_COLOR,
+                palette.disk_write,
             ),
         ],
     );
@@ -380,7 +388,7 @@ fn disk_page_view(
 
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(150.0, 240.0);
+        .item_width(150.0, 340.0);
 
     let subtitle = disk
         .model
@@ -409,23 +417,22 @@ fn disk_page_view(
         }
     }
 
-    let [r1, r2, r3] = range_buttons(range);
-    Page::scrolled(sections(page_sections))
-        .key(format!("disk-{}", disk.name))
-        .title(disk.name.to_string())
-        .action(r1)
-        .action(r2)
-        .action(r3)
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key(format!("disk-{}", disk.name))
+            .title(disk.name.to_string()),
+        range,
+        narrow,
+    )
 }
 
-pub fn network_page(
-    link_name: &str,
-    system: &System,
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
-) -> Page<Message> {
-    let Some(link) = system.links.iter().find(|l| l.name.as_ref() == link_name) else {
+pub fn network_page(ctx: &PerformanceContext<'_>, link_name: &str) -> Page<Message> {
+    let Some(link) = ctx
+        .system
+        .links
+        .iter()
+        .find(|l| l.name.as_ref() == link_name)
+    else {
         return Page::new(
             empty_state(
                 "network-offline-symbolic",
@@ -436,15 +443,15 @@ pub fn network_page(
         .key(format!("net-{link_name}"))
         .title(link_name.to_owned());
     };
-    network_page_view(link, history, range, interval_secs)
+    network_page_view(ctx, link)
 }
 
-fn network_page_view(
-    link: &Link,
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
-) -> Page<Message> {
+fn network_page_view(ctx: &PerformanceContext<'_>, link: &Link) -> Page<Message> {
+    let history = ctx.history;
+    let range = ctx.range;
+    let interval_secs = ctx.interval_secs;
+    let narrow = ctx.narrow;
+    let palette = ctx.palette;
     let slots = history.slots(range, interval_secs);
     let down_pts = history
         .net_down
@@ -462,12 +469,12 @@ fn network_page_view(
         &[
             GraphSeries {
                 values: &down_pts,
-                color: palette::NET_DOWN_COLOR,
+                color: palette.net_down,
                 fill: true,
             },
             GraphSeries {
                 values: &up_pts,
-                color: palette::NET_UP_COLOR,
+                color: palette.net_up,
                 fill: false,
             },
         ],
@@ -478,11 +485,11 @@ fn network_page_view(
         vec![
             (
                 format!("{}: {}", gettext("Receiving"), format::rate(link.received)),
-                palette::NET_DOWN_COLOR,
+                palette.net_down,
             ),
             (
                 format!("{}: {}", gettext("Sending"), format::rate(link.sent)),
-                palette::NET_UP_COLOR,
+                palette.net_up,
             ),
         ],
     );
@@ -522,7 +529,7 @@ fn network_page_view(
 
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(170.0, 280.0);
+        .item_width(170.0, 340.0);
 
     let title = match link.kind {
         LinkKind::Wireless => gettext("Wi-Fi"),
@@ -530,27 +537,24 @@ fn network_page_view(
         LinkKind::Virtual => gettext("Network"),
     };
 
-    let [r1, r2, r3] = range_buttons(range);
-    Page::scrolled(sections([
-        section(link.name.to_string()).content(main_chart),
-        section(gettext("Details")).content(stats_grid),
-    ]))
-    .key(format!("net-{}", link.name))
-    .title(title)
-    .action(r1)
-    .action(r2)
-    .action(r3)
+    with_range_controls(
+        Page::scrolled(sections([
+            section(link.name.to_string()).content(main_chart),
+            section(gettext("Details")).content(stats_grid),
+        ]))
+        .key(format!("net-{}", link.name))
+        .title(title),
+        range,
+        narrow,
+    )
 }
 
 pub fn gpu_page(
+    ctx: &PerformanceContext<'_>,
     slot: &str,
-    system: &System,
     processes: &[ProcessSample],
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
 ) -> Page<Message> {
-    let Some(gpu) = system.gpus.iter().find(|g| g.slot.as_ref() == slot) else {
+    let Some(gpu) = ctx.system.gpus.iter().find(|g| g.slot.as_ref() == slot) else {
         return Page::new(
             empty_state("video-display-symbolic", gettext("GPU Unavailable"))
                 .description(slot.to_owned()),
@@ -558,16 +562,19 @@ pub fn gpu_page(
         .key(format!("gpu-{slot}"))
         .title(gettext("GPU"));
     };
-    gpu_page_view(gpu, processes, history, range, interval_secs)
+    gpu_page_view(ctx, gpu, processes)
 }
 
 fn gpu_page_view(
+    ctx: &PerformanceContext<'_>,
     gpu: &Gpu,
     processes: &[ProcessSample],
-    history: &History,
-    range: GraphRange,
-    interval_secs: u32,
 ) -> Page<Message> {
+    let history = ctx.history;
+    let range = ctx.range;
+    let interval_secs = ctx.interval_secs;
+    let narrow = ctx.narrow;
+    let palette = ctx.palette;
     let slots = history.slots(range, interval_secs);
     let usage_pts = history
         .gpu_usage
@@ -582,7 +589,7 @@ fn gpu_page_view(
 
     let mut series = vec![GraphSeries {
         values: &usage_pts,
-        color: palette::GPU_COLOR,
+        color: palette.gpu,
         fill: true,
     }];
     let mut legend = vec![(
@@ -592,17 +599,17 @@ fn gpu_page_view(
             gpu.usage
                 .map_or_else(|| "—".to_owned(), |u| format::percent(u, 0))
         ),
-        palette::GPU_COLOR,
+        palette.gpu,
     )];
     if let Some((used, total)) = gpu.memory {
         series.push(GraphSeries {
             values: &vram_pts,
-            color: palette::GPU_VRAM_COLOR,
+            color: palette.gpu_vram,
             fill: false,
         });
         legend.push((
             format!("{}: {}", gettext("Memory"), format::used_of(used, total)),
-            palette::GPU_VRAM_COLOR,
+            palette.gpu_vram,
         ));
     }
 
@@ -656,7 +663,7 @@ fn gpu_page_view(
 
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(160.0, 260.0);
+        .item_width(160.0, 340.0);
     page_sections.push(section(gettext("Details")).content(stats_grid));
 
     if !processes.is_empty() {
@@ -674,11 +681,11 @@ fn gpu_page_view(
         }
     }
 
-    let [r1, r2, r3] = range_buttons(range);
-    Page::scrolled(sections(page_sections))
-        .key(format!("gpu-{}", gpu.slot))
-        .title(gettext("GPU"))
-        .action(r1)
-        .action(r2)
-        .action(r3)
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key(format!("gpu-{}", gpu.slot))
+            .title(gettext("GPU")),
+        range,
+        narrow,
+    )
 }

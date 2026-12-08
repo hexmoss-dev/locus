@@ -3,7 +3,7 @@
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
     Align, Font, Insets, Paint, Segment, Trace, View, WidgetLayout, WidgetLook, column, empty,
-    label, overlay, paint, path, row, style::DIM,
+    label, overlay, paint, path, row, style::DIM, wrap_box,
 };
 
 const LINE_WIDTH: f32 = 1.75;
@@ -108,10 +108,16 @@ pub fn chart<M: 'static>(
     }
 
     let header = row![
-        row(header_items).spacing(12.0).expand_width(),
-        label(scale_label).font(Font::SMALL.tabular()).opacity(DIM),
+        wrap_box(header_items)
+            .grid_spacing(12.0, 4.0)
+            .expand_width(),
+        label(scale_label)
+            .font(Font::SMALL.tabular())
+            .opacity(DIM)
+            .align(Align::End, Align::Start),
     ]
-    .align(Align::Fill, Align::Center);
+    .spacing(8.0)
+    .align(Align::Fill, Align::Start);
 
     column![header, canvas]
         .spacing(6.0)

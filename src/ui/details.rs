@@ -6,7 +6,8 @@ use crate::process_details;
 use crate::settings::GraphRange;
 use crate::state::{DetailsTab, FullLogModal, History, Message, PageId, ProcessRow, ServiceRow};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope, ServiceDetails};
-use crate::ui::{graph, palette};
+use crate::ui::graph;
+use crate::ui::palette::Palette;
 use gettextrs::gettext;
 use meridian_toolkit::{
     Align, Axis, BadgeKind, Font, Insets, View, WidgetInput, WidgetLayout, WidgetLook, badge,
@@ -26,6 +27,7 @@ pub struct DetailsProps<'a> {
     pub history: &'a History,
     pub range: GraphRange,
     pub interval_secs: u32,
+    pub palette: &'a Palette,
 }
 
 pub fn view(props: DetailsProps<'_>) -> View<Message> {
@@ -70,7 +72,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
         },
     );
 
-    let pids: Vec<u32> = proc.pids.iter().map(|(p, _)| *p).collect();
+    let pids = proc.pids.clone();
     let mut actions: Vec<View<Message>> = Vec::new();
     if proc.stopped {
         actions.push(
@@ -138,7 +140,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
 
     column![header, tab_body]
         .spacing(12.0)
-        .padding(Insets::all(14.0))
+        .padding(Insets::xy(12.0, 14.0))
         .into()
 }
 
@@ -168,7 +170,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
             100.0,
             slots,
             56.0,
-            palette::CPU_COLOR,
+            props.palette.cpu,
         ),
         graph::mini_chart(
             gettext("Memory"),
@@ -177,7 +179,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
             100.0,
             slots,
             56.0,
-            palette::MEMORY_COLOR,
+            props.palette.memory,
         ),
     ])
     .grid_spacing(8.0, 8.0)
@@ -430,13 +432,14 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         );
     }
 
+    let state_display = if svc.state.sub.is_empty() || svc.state.sub == "dead" {
+        svc.state.active.clone()
+    } else {
+        format!("{} ({})", svc.state.active, svc.state.sub)
+    };
     let mut info_rows = vec![
         kv_row(gettext("Unit"), unit.clone(), true),
-        kv_row(
-            gettext("State"),
-            format!("{} ({})", svc.state.active, svc.state.sub),
-            false,
-        ),
+        kv_row(gettext("State"), state_display, false),
         kv_row(
             gettext("Startup"),
             if svc.state.file_state.is_empty() {
@@ -504,7 +507,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         section(gettext("Recent Log")).content(recent_log),
     ]
     .spacing(12.0)
-    .padding(Insets::all(14.0))
+    .padding(Insets::xy(12.0, 14.0))
     .into()
 }
 
@@ -535,7 +538,7 @@ pub fn full_log_dialog(modal: &FullLogModal) -> View<Message> {
     .padding(Insets::all(16.0));
 
     dialog(
-        format!("{} — {}", modal.unit, gettext("Log")),
+        format!("{}: {}", modal.unit, gettext("Log")),
         Message::CloseFullLog,
         body,
     )

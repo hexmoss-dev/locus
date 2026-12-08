@@ -9,9 +9,10 @@ use crate::ui::palette;
 use gettextrs::gettext;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
-    Align, Font, Insets, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
+    Align, Font, Insets, Page, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
     column, desktop_icon, empty, icon, label, level_bar, list_row, overlay, paint, row, section,
     style::{DIM, Style},
+    view_switcher, wrap_box,
 };
 
 /// A compact HIG stat card with dimmed caption and tabular value (optionally selectable).
@@ -95,7 +96,7 @@ pub fn segment_bar<M: 'static>(segments: &[(String, f64, Color)], total: f64) ->
         .radius(height / 2.0)
         .clip();
 
-    column![track, row(legend_items).spacing(14.0)]
+    column![track, wrap_box(legend_items).grid_spacing(12.0, 6.0)]
         .spacing(8.0)
         .padding(Insets::all(12.0))
         .background(paint::CARD)
@@ -104,8 +105,37 @@ pub fn segment_bar<M: 'static>(segments: &[(String, f64, Color)], total: f64) ->
         .into()
 }
 
-/// Shared 1 min / 2 min / 5 min toolbar buttons for performance pages.
-pub fn range_buttons(active: GraphRange) -> [View<Message>; 3] {
+/// Attaches the 1 min / 2 min / 5 min graph range controls to a performance page.
+/// Narrow windows pin a centered view switcher under the toolbar so the header stays unclipped.
+pub fn with_range_controls(page: Page<Message>, active: GraphRange, narrow: bool) -> Page<Message> {
+    if narrow {
+        let index = match active {
+            GraphRange::OneMinute => 0,
+            GraphRange::TwoMinutes => 1,
+            GraphRange::FiveMinutes => 2,
+        };
+        let switcher = view_switcher(
+            [gettext("1 min"), gettext("2 min"), gettext("5 min")],
+            index,
+            |picked| {
+                Message::SetGraphRange(match picked {
+                    1 => GraphRange::TwoMinutes,
+                    2 => GraphRange::FiveMinutes,
+                    _ => GraphRange::OneMinute,
+                })
+            },
+        );
+        return page.pinned(Some(
+            switcher
+                .align(Align::Center, Align::Center)
+                .margin(Insets::xy(12.0, 4.0)),
+        ));
+    }
+    let [r1, r2, r3] = range_buttons(active);
+    page.action(r1).action(r2).action(r3)
+}
+
+fn range_buttons(active: GraphRange) -> [View<Message>; 3] {
     let make = |text: String, range: GraphRange| -> View<Message> {
         let btn = button(text).small().on_press(Message::SetGraphRange(range));
         if range == active {

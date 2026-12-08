@@ -2,7 +2,7 @@
 //! status filter dropdown, failed-services banner, search bar, and context menus.
 
 use crate::format;
-use crate::state::{Message, ServiceFilter, ServiceRow};
+use crate::state::{Message, ServiceFilter, ServiceRow, ServiceSort, ServiceSortColumn};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope};
 use gettextrs::{gettext, ngettext};
 use meridian_toolkit::{
@@ -19,7 +19,7 @@ pub struct ServicesProps<'a> {
     pub filter: ServiceFilter,
     pub search_open: bool,
     pub search_query: &'a str,
-    pub sort: Sorted,
+    pub sort: ServiceSort,
     pub selected: Option<&'a str>,
     pub loading: bool,
     pub error: Option<&'a str>,
@@ -31,7 +31,7 @@ pub fn filter_and_sort(
     rows: &[ServiceRow],
     filter: ServiceFilter,
     query: &str,
-    sort: Sorted,
+    sort: ServiceSort,
 ) -> Vec<ServiceRow> {
     let needle = query.trim().to_lowercase();
     let mut out: Vec<ServiceRow> = rows
@@ -54,19 +54,18 @@ pub fn filter_and_sort(
 
     out.sort_by(|a, b| {
         let ord = match sort.column {
-            0 => a
+            ServiceSortColumn::Name => a
                 .state
                 .name
                 .to_lowercase()
                 .cmp(&b.state.name.to_lowercase()),
-            1 => a
+            ServiceSortColumn::State => a
                 .state
                 .active
                 .cmp(&b.state.active)
                 .then_with(|| a.state.sub.cmp(&b.state.sub)),
-            2 => a.state.file_state.cmp(&b.state.file_state),
-            3 => a.memory.cmp(&b.memory),
-            _ => std::cmp::Ordering::Equal,
+            ServiceSortColumn::Startup => a.state.file_state.cmp(&b.state.file_state),
+            ServiceSortColumn::Memory => a.memory.cmp(&b.memory),
         };
         let ord = if sort.ascending { ord } else { ord.reverse() };
         ord.then_with(|| a.state.name.cmp(&b.state.name))
@@ -192,16 +191,17 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
 }
 
 fn build_table(props: &ServicesProps<'_>) -> View<Message> {
-    let show_startup = props.content_width >= 560.0;
-    let show_memory = props.content_width >= 660.0;
+    let mut col_kinds = vec![ServiceSortColumn::Name, ServiceSortColumn::State];
     let mut columns = vec![
         TableColumn::new(gettext("Service")).fill(),
         TableColumn::new(gettext("State")).width(116.0),
     ];
-    if show_startup {
+    if props.content_width >= 560.0 {
+        col_kinds.push(ServiceSortColumn::Startup);
         columns.push(TableColumn::new(gettext("Startup")).width(96.0));
     }
-    if show_memory {
+    if props.content_width >= 660.0 {
+        col_kinds.push(ServiceSortColumn::Memory);
         columns.push(
             TableColumn::new(gettext("Memory"))
                 .width(92.0)
@@ -215,9 +215,17 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
         .selected
         .and_then(|name| rows.iter().position(|r| r.state.name == name));
     let scope = props.scope;
+    let visual_sort = col_kinds
+        .iter()
+        .position(|&c| c == props.sort.column)
+        .map(|column| Sorted {
+            column,
+            ascending: props.sort.ascending,
+        });
 
     let rows_cells = Rc::clone(&rows);
     let rows_menu = Rc::clone(&rows);
+    let col_kinds_for_cells = col_kinds.clone();
 
     column![
         View::from(
@@ -225,8 +233,12 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
                 let Some(item) = rows_cells.get(row_idx) else {
                     return label("").into();
                 };
-                match col_idx {
-                    0 => column![
+                match col_kinds_for_cells
+                    .get(col_idx)
+                    .copied()
+                    .unwrap_or(ServiceSortColumn::Name)
+                {
+                    ServiceSortColumn::Name => column![
                         label(item.state.name.trim_end_matches(".service"))
                             .font(Font::BODY)
                             .ellipsize()
@@ -240,7 +252,7 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
                     .spacing(1.0)
                     .align(Align::Fill, Align::Center)
                     .into(),
-                    1 => {
+                    ServiceSortColumn::State => {
                         let kind = match item.state.active.as_str() {
                             "active" => BadgeKind::Success,
                             "failed" => BadgeKind::Error,
@@ -254,7 +266,7 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
                         };
                         badge(text, kind).align(Align::Start, Align::Center)
                     }
-                    2 if show_startup => label(if item.state.file_state.is_empty() {
+                    ServiceSortColumn::Startup => label(if item.state.file_state.is_empty() {
                         "—".to_owned()
                     } else {
                         item.state.file_state.clone()
@@ -264,7 +276,7 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
                     .ellipsize()
                     .align(Align::Start, Align::Center)
                     .into(),
-                    _ => {
+                    ServiceSortColumn::Memory => {
                         let text = if item.memory == 0 {
                             "—".to_owned()
                         } else {
@@ -278,7 +290,16 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
                 }
             })
             .row_height(42.0)
-            .sorted(Some(props.sort), Message::ServiceSortChanged)
+            .sorted(visual_sort, move |sorted| {
+                let column = col_kinds
+                    .get(sorted.column)
+                    .copied()
+                    .unwrap_or(ServiceSortColumn::Name);
+                Message::ServiceSortChanged(ServiceSort {
+                    column,
+                    ascending: sorted.ascending,
+                })
+            })
             .selected(move |idx| selected_idx == Some(idx))
             .on_press(|idx, _| Message::ServiceRowPressed(idx))
             .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
@@ -294,7 +315,7 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
         )
         .expand()
     ]
-    .padding(Insets::x(12.0))
+    .padding(Insets::x(6.0))
     .into()
 }
 
@@ -304,7 +325,10 @@ fn service_context_menu(scope: ServiceScope, item: &ServiceRow) -> View<Message>
     let is_enabled = item.state.file_state == "enabled";
     let is_static = item.state.file_state == "static" || item.state.file_state.is_empty();
 
-    let mut lifecycle = vec![MenuItem::new(gettext("Details"), Message::OpenDetails)];
+    let mut lifecycle = vec![MenuItem::new(
+        gettext("Details"),
+        Message::OpenServiceDetails(unit.clone()),
+    )];
     if is_active {
         lifecycle.push(MenuItem::new(
             gettext("Restart"),
