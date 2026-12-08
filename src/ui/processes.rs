@@ -4,7 +4,7 @@
 use crate::format;
 use crate::sampler::System;
 use crate::settings::ProcessArrangement;
-use crate::state::{Message, ProcessRow, ProcessRowKey};
+use crate::state::{Message, ProcessRow, ProcessRowKey, ProcessSort, ProcessSortColumn};
 use crate::ui::widgets::{app_icon, heat_cell};
 use gettextrs::gettext;
 use meridian_toolkit::{
@@ -22,7 +22,7 @@ pub struct ProcessesProps<'a> {
     pub arrangement: ProcessArrangement,
     pub search_open: bool,
     pub search_query: &'a str,
-    pub sort: Sorted,
+    pub sort: ProcessSort,
     pub selected: Option<&'a ProcessRowKey>,
     pub content_width: f32,
     pub narrow: bool,
@@ -129,65 +129,62 @@ fn header_with_total(total: String, title: String) -> View<Message> {
     .into()
 }
 
+fn visible_columns(content_width: f32, has_gpu: bool) -> Vec<ProcessSortColumn> {
+    let mut cols = vec![
+        ProcessSortColumn::Name,
+        ProcessSortColumn::Cpu,
+        ProcessSortColumn::Memory,
+    ];
+    if content_width >= 600.0 {
+        cols.push(ProcessSortColumn::Disk);
+    }
+    if has_gpu && content_width >= 680.0 {
+        cols.push(ProcessSortColumn::Gpu);
+    }
+    if content_width >= 760.0 {
+        cols.push(ProcessSortColumn::Pid);
+    }
+    cols
+}
+
 fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
     let mem_total = props.system.memory.total.max(1);
     let has_gpu = !props.system.gpus.is_empty();
-    let show_disk = props.content_width >= 600.0;
-    let show_gpu = has_gpu && props.content_width >= 680.0;
-    let show_pid = props.content_width >= 760.0;
+    let col_kinds = visible_columns(props.content_width, has_gpu);
 
     let cpu_total = format::percent(props.system.cpu, 1);
     let mem_total_str = format::percent(format::share(props.system.memory.used, mem_total), 0);
     let disk_total = format::rate(props.system.read + props.system.written);
+    let gpu_top = props
+        .system
+        .gpus
+        .iter()
+        .filter_map(|g| g.usage)
+        .fold(0.0_f64, f64::max);
 
-    #[derive(Clone, Copy)]
-    enum Col {
-        Name,
-        Cpu,
-        Memory,
-        Disk,
-        Gpu,
-        Pid,
-    }
-
-    let mut col_kinds = vec![Col::Name, Col::Cpu, Col::Memory];
-    let mut columns = vec![
-        TableColumn::new(gettext("Name")).fill(),
-        TableColumn::new(gettext("CPU"))
-            .width(84.0)
-            .align(Align::End)
-            .sort_desc_first()
-            .full_bleed()
-            .header(header_with_total(cpu_total, gettext("CPU"))),
-        TableColumn::new(gettext("Memory"))
-            .width(96.0)
-            .align(Align::End)
-            .sort_desc_first()
-            .full_bleed()
-            .header(header_with_total(mem_total_str, gettext("Memory"))),
-    ];
-
-    if show_disk {
-        col_kinds.push(Col::Disk);
-        columns.push(
-            TableColumn::new(gettext("Disk"))
+    let columns: Vec<TableColumn<Message>> = col_kinds
+        .iter()
+        .map(|&kind| match kind {
+            ProcessSortColumn::Name => TableColumn::new(gettext("Name")).fill(),
+            ProcessSortColumn::Cpu => TableColumn::new(gettext("CPU"))
+                .width(84.0)
+                .align(Align::End)
+                .sort_desc_first()
+                .full_bleed()
+                .header(header_with_total(cpu_total.clone(), gettext("CPU"))),
+            ProcessSortColumn::Memory => TableColumn::new(gettext("Memory"))
                 .width(96.0)
                 .align(Align::End)
                 .sort_desc_first()
                 .full_bleed()
-                .header(header_with_total(disk_total, gettext("Disk"))),
-        );
-    }
-    if show_gpu {
-        let gpu_top = props
-            .system
-            .gpus
-            .iter()
-            .filter_map(|g| g.usage)
-            .fold(0.0_f64, f64::max);
-        col_kinds.push(Col::Gpu);
-        columns.push(
-            TableColumn::new(gettext("GPU"))
+                .header(header_with_total(mem_total_str.clone(), gettext("Memory"))),
+            ProcessSortColumn::Disk => TableColumn::new(gettext("Disk"))
+                .width(96.0)
+                .align(Align::End)
+                .sort_desc_first()
+                .full_bleed()
+                .header(header_with_total(disk_total.clone(), gettext("Disk"))),
+            ProcessSortColumn::Gpu => TableColumn::new(gettext("GPU"))
                 .width(72.0)
                 .align(Align::End)
                 .sort_desc_first()
@@ -196,16 +193,11 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
                     format::percent(gpu_top, 0),
                     gettext("GPU"),
                 )),
-        );
-    }
-    if show_pid {
-        col_kinds.push(Col::Pid);
-        columns.push(
-            TableColumn::new(gettext("PID"))
+            ProcessSortColumn::Pid => TableColumn::new(gettext("PID"))
                 .width(70.0)
                 .align(Align::End),
-        );
-    }
+        })
+        .collect();
 
     let rows: Rc<[ProcessRow]> = Rc::from(props.rows.to_vec());
     let selected_index = props
@@ -216,23 +208,38 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         && props.arrangement != ProcessArrangement::All
         && rows.iter().any(|r| r.expanded.is_some());
 
+    let visual_sort = col_kinds
+        .iter()
+        .position(|&c| c == props.sort.column)
+        .map(|column| Sorted {
+            column,
+            ascending: props.sort.ascending,
+        });
+
     let rows_for_cells = Rc::clone(&rows);
     let rows_for_tree = Rc::clone(&rows);
     let rows_for_menu = Rc::clone(&rows);
+    let col_kinds_for_cells = col_kinds.clone();
 
     let mut tbl = table(columns, rows.len(), move |row_idx, col_idx| {
         let Some(item) = rows_for_cells.get(row_idx) else {
             return label("").into();
         };
-        match col_kinds.get(col_idx).copied().unwrap_or(Col::Name) {
-            Col::Name => name_cell(item),
-            Col::Cpu => heat_cell(format::percent(item.cpu, 1), item.cpu / 100.0, &style),
-            Col::Memory => heat_cell(
+        match col_kinds_for_cells
+            .get(col_idx)
+            .copied()
+            .unwrap_or(ProcessSortColumn::Name)
+        {
+            ProcessSortColumn::Name => name_cell(item),
+            ProcessSortColumn::Cpu => {
+                heat_cell(format::percent(item.cpu, 1), item.cpu / 100.0, &style)
+            }
+            ProcessSortColumn::Memory => heat_cell(
                 format::size(item.memory),
                 item.memory as f64 / mem_total as f64,
                 &style,
             ),
-            Col::Disk => {
+            ProcessSortColumn::Disk => {
                 let bytes = item.disk.unwrap_or(0);
                 let text = if item.disk.is_none() || bytes == 0 {
                     "—".to_owned()
@@ -242,7 +249,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
                 let share = (bytes as f64 / (50.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0);
                 heat_cell(text, share, &style)
             }
-            Col::Gpu => {
+            ProcessSortColumn::Gpu => {
                 let val = item.gpu.unwrap_or(0.0);
                 let text = if item.gpu.is_none() || val < 0.05 {
                     "—".to_owned()
@@ -251,7 +258,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
                 };
                 heat_cell(text, val / 100.0, &style)
             }
-            Col::Pid => {
+            ProcessSortColumn::Pid => {
                 let text = item.pid.map_or_else(|| "—".to_owned(), |p| p.to_string());
                 label(text)
                     .font(Font::BODY.tabular())
@@ -262,7 +269,16 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         }
     })
     .row_height(40.0)
-    .sorted(Some(props.sort), Message::ProcessSortChanged)
+    .sorted(visual_sort, move |sorted| {
+        let column = col_kinds
+            .get(sorted.column)
+            .copied()
+            .unwrap_or(ProcessSortColumn::Cpu);
+        Message::ProcessSortChanged(ProcessSort {
+            column,
+            ascending: sorted.ascending,
+        })
+    })
     .selected(move |idx| selected_index == Some(idx))
     .on_press(|idx, _| Message::ProcessRowPressed(idx))
     .on_step(selected_index, |idx, _| Message::ProcessRowStepped(idx))
@@ -297,7 +313,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
             .expand()
             .on_hover(Message::ProcessTableHovered)
     ]
-    .padding(Insets::x(12.0))
+    .padding(Insets::x(6.0))
     .into()
 }
 
@@ -329,10 +345,13 @@ fn name_cell(item: &ProcessRow) -> View<Message> {
 }
 
 fn row_context_menu(item: &ProcessRow) -> View<Message> {
-    let pids: Vec<u32> = item.pids.iter().map(|(pid, _)| *pid).collect();
+    let pids = item.pids.clone();
     let name = item.name.clone();
 
-    let mut primary = vec![MenuItem::new(gettext("Details"), Message::OpenDetails)];
+    let mut primary = vec![MenuItem::new(
+        gettext("Details"),
+        Message::OpenProcessDetails(item.key.clone()),
+    )];
     if item.stopped {
         primary.push(MenuItem::new(
             gettext("Continue"),
@@ -389,4 +408,19 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
     ];
 
     menu([primary, copy_section, destructive])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pid_column_maps_without_gpu() {
+        let cols = visible_columns(800.0, false);
+        assert_eq!(cols.get(4), Some(&ProcessSortColumn::Pid));
+
+        let with_gpu = visible_columns(800.0, true);
+        assert_eq!(with_gpu.get(4), Some(&ProcessSortColumn::Gpu));
+        assert_eq!(with_gpu.get(5), Some(&ProcessSortColumn::Pid));
+    }
 }

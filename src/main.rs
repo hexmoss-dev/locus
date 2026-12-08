@@ -46,26 +46,17 @@ fn main() -> ExitCode {
         .comments(gettext("Watch resources and end processes"))
         .translators(translators);
 
-    let shortcuts = vec![
-        ShortcutSection {
-            title: gettext("Navigation"),
-            shortcuts: vec![
-                (gettext("Switch pages"), vec!["<Alt>1..5".to_owned()]),
-                (
-                    gettext("Search processes or services"),
-                    vec!["<Control>f".to_owned()],
-                ),
-                (gettext("Preferences"), vec!["<Control>comma".to_owned()]),
-            ],
-        },
-        ShortcutSection {
-            title: gettext("Panels"),
-            shortcuts: vec![
-                (gettext("Toggle sidebar"), vec!["F9".to_owned()]),
-                (gettext("Toggle details pane"), vec!["F8".to_owned()]),
-            ],
-        },
-    ];
+    let shortcuts = vec![ShortcutSection {
+        title: gettext("Navigation"),
+        shortcuts: vec![
+            (gettext("Switch Pages"), vec!["<Alt>1..5".to_owned()]),
+            (
+                gettext("Search Processes or Services"),
+                vec!["<Control>f".to_owned()],
+            ),
+            (gettext("Preferences"), vec!["<Control>comma".to_owned()]),
+        ],
+    }];
 
     Program::new(config::APP_ID)
         .name("Locus")

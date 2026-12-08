@@ -1,10 +1,11 @@
 //! What the details pane shows of a process, read on a worker while the pane is open, and
-//! changing how a process is scheduled. Nothing here touches GTK.
+//! changing how a process is scheduled or signaling it safely.
 
 use crate::procfs::{self, Scheduling, Socket};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
 /// How many files and threads are listed at most, as a browser can have thousands.
 pub const LISTED: usize = 200;
@@ -232,9 +233,44 @@ pub fn set_in_background(pid: u32, start_time: u64, background: bool) -> io::Res
     })
 }
 
+/// Signals `pid` if it still matches `start_time`, avoiding PID-reuse races via a pidfd.
+pub fn send_signal(pid: u32, start_time: u64, signal: i32) -> io::Result<()> {
+    let pid = libc::pid_t::try_from(pid).map_err(|_| io::Error::from_raw_os_error(libc::ESRCH))?;
+    // SAFETY: pidfd_open takes a pid and flags and returns a new descriptor or -1.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let fd = RawFd::try_from(fd).map_err(|_| io::Error::from_raw_os_error(libc::EBADF))?;
+    // SAFETY: the descriptor was just returned by pidfd_open and nothing else owns it.
+    let pidfd = unsafe { OwnedFd::from_raw_fd(fd) };
+
+    // Checking start_time after opening the pidfd ensures the pinned process is still the target.
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    if procfs::parse_stat(&stat).map(|s| s.start_time) != Some(start_time) {
+        return Err(io::Error::from_raw_os_error(libc::ESRCH));
+    }
+
+    // SAFETY: pidfd is open for the call; null siginfo makes the kernel fill it in as kill() does.
+    let status = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            pidfd.as_raw_fd(),
+            signal,
+            std::ptr::null::<libc::siginfo_t>(),
+            0,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
     use std::process::Command;
 
     fn start_time(pid: u32) -> u64 {
@@ -276,5 +312,19 @@ mod tests {
         let text = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-foot-12.scope\n";
         assert_eq!(unit_of_cgroup(text), Some("app-foot-12.scope"));
         assert_eq!(unit_of_cgroup("0::/init.slice\n"), None);
+    }
+
+    #[test]
+    fn signals_reach_only_matching_start_time() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let started = start_time(pid);
+
+        let stale = send_signal(pid, started + 1, libc::SIGTERM).unwrap_err();
+        assert_eq!(stale.raw_os_error(), Some(libc::ESRCH));
+
+        send_signal(pid, started, libc::SIGKILL).unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
     }
 }

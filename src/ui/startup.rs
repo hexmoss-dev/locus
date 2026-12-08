@@ -81,7 +81,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
         if !cards.is_empty() {
             let grid = wrap_box(cards)
                 .grid_spacing(10.0, 10.0)
-                .item_width(130.0, 220.0);
+                .item_width(130.0, 340.0);
             page_sections.push(section(boot_label).content(grid));
         }
     }

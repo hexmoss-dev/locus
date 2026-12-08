@@ -8,14 +8,17 @@ use crate::sampler::{self, BASELINE, ProcessSample, Sampler, Snapshot, System};
 use crate::settings::Settings;
 use crate::state::{
     AddAppEntry, ConfirmAction, DetailsTab, FullLogModal, History, Message, PageId, ProcessRow,
-    ProcessRowKey, ServiceFilter, ServiceRow, build_process_rows,
+    ProcessRowKey, ProcessSort, ProcessSortColumn, ServiceFilter, ServiceRow, ServiceSort,
+    ServiceSortColumn, build_process_rows,
 };
 use crate::systemd::{self, BootTimes, Scope as ServiceScope, ServiceDetails};
+use crate::ui::palette::Palette;
 use crate::ui::{details, performance, preferences, processes, services, sidebar, startup};
 use gettextrs::gettext;
 use meridian_desktop::apps;
 use meridian_toolkit::{
-    Answer, App, Body, Context, MenuItem, Sender, Sorted, Subscription, Task, Timer, View, alert,
+    Answer, App, Body, Context, MenuItem, Sender, ShortcutSection, Subscription, Task, Timer, View,
+    alert,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -50,7 +53,7 @@ pub struct LocusApp {
 
     // Processes page state
     process_rows: Vec<ProcessRow>,
-    process_sort: Sorted,
+    process_sort: ProcessSort,
     process_search_open: bool,
     process_search_query: String,
     process_expanded: HashSet<ProcessRowKey>,
@@ -63,7 +66,7 @@ pub struct LocusApp {
     service_filter: ServiceFilter,
     service_search_open: bool,
     service_search_query: String,
-    service_sort: Sorted,
+    service_sort: ServiceSort,
     service_rows: Vec<ServiceRow>,
     service_visible: Vec<ServiceRow>,
     selected_service: Option<String>,
@@ -117,8 +120,8 @@ impl LocusApp {
             startup_task: None,
             log_task: None,
             process_rows: Vec::new(),
-            process_sort: Sorted {
-                column: 1,
+            process_sort: ProcessSort {
+                column: ProcessSortColumn::Cpu,
                 ascending: false,
             },
             process_search_open: false,
@@ -131,8 +134,8 @@ impl LocusApp {
             service_filter: ServiceFilter::All,
             service_search_open: false,
             service_search_query: String::new(),
-            service_sort: Sorted {
-                column: 0,
+            service_sort: ServiceSort {
+                column: ServiceSortColumn::Name,
                 ascending: true,
             },
             service_rows: Vec::new(),
@@ -307,32 +310,48 @@ impl LocusApp {
         }));
     }
 
-    fn send_signal(&self, pids: &[u32], name: &str, signal: i32) {
-        let mut failed = 0usize;
-        for &pid in pids {
-            if let Ok(raw) = i32::try_from(pid) {
-                // SAFETY: kill sends a standard POSIX signal to a valid PID.
-                let rc = unsafe { libc::kill(raw, signal) };
-                if rc != 0 {
-                    failed += 1;
-                }
+    fn send_signal(&self, pids: &[(u32, u64)], name: &str, signal: i32) {
+        let mut sent = 0usize;
+        let mut denied = false;
+        let mut vanished = 0usize;
+        for &(pid, start_time) in pids {
+            match process_details::send_signal(pid, start_time, signal) {
+                Ok(()) => sent += 1,
+                Err(err) if err.raw_os_error() == Some(libc::ESRCH) => vanished += 1,
+                Err(_) => denied = true,
             }
         }
-        let verb = match signal {
-            libc::SIGKILL => gettext("Killed"),
-            libc::SIGTERM => gettext("Ended"),
-            libc::SIGSTOP => gettext("Stopped"),
-            libc::SIGCONT => gettext("Continued"),
-            _ => gettext("Signaled"),
-        };
-        if failed == 0 {
-            self.sender.toast(format!("{verb} {name}"));
+        let toast = if denied {
+            gettext("Cannot signal {name}: permission denied").replace("{name}", name)
+        } else if sent == 0 && vanished > 0 {
+            gettext("{name} is no longer running").replace("{name}", name)
         } else {
-            self.sender.toast(format!(
-                "{}: {name}",
-                gettext("Permission denied signaling")
-            ));
-        }
+            let template = match signal {
+                libc::SIGKILL => gettext("Killed {name}"),
+                libc::SIGTERM => gettext("Ended {name}"),
+                libc::SIGSTOP => gettext("Stopped {name}"),
+                libc::SIGCONT => gettext("Continued {name}"),
+                _ => gettext("Signaled {name}"),
+            };
+            template.replace("{name}", name)
+        };
+        self.sender.toast(toast);
+    }
+
+    fn shortcut_sections(&self) -> Vec<ShortcutSection> {
+        let search_label = if self.systemd_available {
+            gettext("Search Processes or Services")
+        } else {
+            gettext("Search Processes")
+        };
+        vec![ShortcutSection {
+            title: gettext("Navigation"),
+            shortcuts: vec![
+                (gettext("Switch Pages"), vec!["<Alt>1..5".to_owned()]),
+                (search_label, vec!["<Control>f".to_owned()]),
+                (gettext("Preferences"), vec!["<Control>comma".to_owned()]),
+            ],
+        }]
     }
 
     fn selected_process_row(&self) -> Option<&ProcessRow> {
@@ -452,13 +471,15 @@ impl App for LocusApp {
                     }
                 }
             }
-            Message::OpenDetails => {
+            Message::OpenProcessDetails(key) => {
+                self.selected_process = Some(key);
                 self.details_open = true;
-                if self.active_page == PageId::Services {
-                    self.refresh_service_details();
-                } else {
-                    self.refresh_process_details();
-                }
+                self.refresh_process_details();
+            }
+            Message::OpenServiceDetails(unit) => {
+                self.selected_service = Some(unit);
+                self.details_open = true;
+                self.refresh_service_details();
             }
             Message::SetDetailsTab(tab) => self.details_tab = tab,
 
@@ -801,6 +822,8 @@ impl App for LocusApp {
 
     fn body(&self, cx: &Context) -> Body<Message> {
         let interval_secs = self.settings.resources_interval;
+        let palette = Palette::for_style(cx.style());
+        let narrow = cx.narrow();
         let side = sidebar::view(
             &self.system,
             &self.history,
@@ -808,6 +831,7 @@ impl App for LocusApp {
             self.settings.graph_range,
             interval_secs,
             self.systemd_available,
+            &palette,
         );
 
         let win_w = cx
@@ -819,11 +843,20 @@ impl App for LocusApp {
             0.0
         };
         let docked_info = if self.details_open && !cx.info_floating() {
-            340.0
+            360.0
         } else {
             0.0
         };
         let content_width = (win_w - docked_side - docked_info).max(320.0);
+
+        let perf_ctx = performance::PerformanceContext {
+            system: &self.system,
+            history: &self.history,
+            range: self.settings.graph_range,
+            interval_secs,
+            narrow,
+            palette: &palette,
+        };
 
         let page = match &self.active_page {
             PageId::Processes => processes::page(processes::ProcessesProps {
@@ -835,7 +868,7 @@ impl App for LocusApp {
                 sort: self.process_sort,
                 selected: self.selected_process.as_ref(),
                 content_width,
-                narrow: cx.narrow(),
+                narrow,
                 style: cx.style(),
             }),
             PageId::Services => services::page(services::ServicesProps {
@@ -850,7 +883,7 @@ impl App for LocusApp {
                 loading: self.services_loading,
                 error: self.services_error.as_deref(),
                 content_width,
-                narrow: cx.narrow(),
+                narrow,
             }),
             PageId::Startup => startup::page(startup::StartupProps {
                 entries: &self.startup_entries,
@@ -858,42 +891,11 @@ impl App for LocusApp {
                 boot: self.boot_times.as_ref(),
                 slowest: &self.slowest_services,
             }),
-            PageId::Cpu => performance::cpu_page(
-                &self.system,
-                &self.processes,
-                &self.history,
-                self.settings.graph_range,
-                interval_secs,
-            ),
-            PageId::Memory => performance::memory_page(
-                &self.system,
-                &self.processes,
-                &self.history,
-                self.settings.graph_range,
-                interval_secs,
-            ),
-            PageId::Disk(name) => performance::disk_page(
-                name,
-                &self.system,
-                &self.history,
-                self.settings.graph_range,
-                interval_secs,
-            ),
-            PageId::Network(name) => performance::network_page(
-                name,
-                &self.system,
-                &self.history,
-                self.settings.graph_range,
-                interval_secs,
-            ),
-            PageId::Gpu(slot) => performance::gpu_page(
-                slot,
-                &self.system,
-                &self.processes,
-                &self.history,
-                self.settings.graph_range,
-                interval_secs,
-            ),
+            PageId::Cpu => performance::cpu_page(&perf_ctx, &self.processes),
+            PageId::Memory => performance::memory_page(&perf_ctx, &self.processes),
+            PageId::Disk(name) => performance::disk_page(&perf_ctx, name),
+            PageId::Network(name) => performance::network_page(&perf_ctx, name),
+            PageId::Gpu(slot) => performance::gpu_page(&perf_ctx, slot, &self.processes),
         };
 
         let proc_det = self
@@ -919,32 +921,39 @@ impl App for LocusApp {
             history: &self.history,
             range: self.settings.graph_range,
             interval_secs,
+            palette: &palette,
         });
 
         let mut body = Body::sidebar(side, page)
             .window_title("Locus")
             .sidebar_width(256.0, 296.0)
             .info(info_panel)
-            .info_width(310.0, 380.0)
+            .info_width(360.0, 400.0)
             .info_open(self.details_open, Message::ToggleDetails)
             .on_window_change(Message::WindowChanged)
             .menu(vec![vec![MenuItem::new(
                 gettext("Preferences"),
                 Message::OpenPreferences,
             )]])
+            .shortcuts(self.shortcut_sections())
             .shortcut("<Control>comma", Message::OpenPreferences)
-            .shortcut(
-                "<Control>f",
-                match self.active_page {
-                    PageId::Services => Message::ToggleServiceSearch,
-                    _ => Message::ToggleProcessSearch,
-                },
-            )
             .shortcut("<Alt>1", Message::SelectPage(PageId::Processes))
-            .shortcut("<Alt>2", Message::SelectPage(PageId::Services))
             .shortcut("<Alt>3", Message::SelectPage(PageId::Startup))
             .shortcut("<Alt>4", Message::SelectPage(PageId::Cpu))
             .shortcut("<Alt>5", Message::SelectPage(PageId::Memory));
+
+        if self.systemd_available {
+            body = body.shortcut("<Alt>2", Message::SelectPage(PageId::Services));
+        }
+        match self.active_page {
+            PageId::Processes => {
+                body = body.shortcut("<Control>f", Message::ToggleProcessSearch);
+            }
+            PageId::Services => {
+                body = body.shortcut("<Control>f", Message::ToggleServiceSearch);
+            }
+            _ => {}
+        }
 
         if self.preferences_open {
             body = body.over([preferences::dialog(&self.settings)]);

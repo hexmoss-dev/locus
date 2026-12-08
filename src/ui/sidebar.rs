@@ -4,7 +4,8 @@ use crate::format;
 use crate::sampler::{LinkKind, System};
 use crate::settings::GraphRange;
 use crate::state::{History, Message, PageId};
-use crate::ui::{graph, palette};
+use crate::ui::graph;
+use crate::ui::palette::Palette;
 use gettextrs::gettext;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
@@ -19,6 +20,7 @@ pub fn view(
     range: GraphRange,
     interval_secs: u32,
     systemd_available: bool,
+    palette: &Palette,
 ) -> View<Message> {
     let slots = history.slots(range, interval_secs);
     let mut system_items: Vec<View<Message>> = vec![sidebar_item(
@@ -56,8 +58,8 @@ pub fn view(
         gettext("CPU"),
         cpu_model,
         cpu_live,
-        graph::sparkline(&cpu_points, None, 100.0, slots, palette::CPU_COLOR, None),
-        palette::CPU_COLOR,
+        graph::sparkline(&cpu_points, None, 100.0, slots, palette.cpu, None),
+        palette.cpu,
         *active == PageId::Cpu,
         Message::SelectPage(PageId::Cpu),
     ));
@@ -71,8 +73,8 @@ pub fn view(
         gettext("Memory"),
         mem_sub,
         mem_live,
-        graph::sparkline(&mem_points, None, 100.0, slots, palette::MEMORY_COLOR, None),
-        palette::MEMORY_COLOR,
+        graph::sparkline(&mem_points, None, 100.0, slots, palette.memory, None),
+        palette.memory,
         *active == PageId::Memory,
         Message::SelectPage(PageId::Memory),
     ));
@@ -106,10 +108,10 @@ pub fn view(
                 Some(&write_pts),
                 ceiling,
                 slots,
-                palette::DISK_READ_COLOR,
-                Some(palette::DISK_WRITE_COLOR),
+                palette.disk_read,
+                Some(palette.disk_write),
             ),
-            palette::DISK_READ_COLOR,
+            palette.disk_read,
             *active == page,
             Message::SelectPage(page),
         ));
@@ -148,10 +150,10 @@ pub fn view(
                 Some(&up_pts),
                 ceiling,
                 slots,
-                palette::NET_DOWN_COLOR,
-                Some(palette::NET_UP_COLOR),
+                palette.net_down,
+                Some(palette.net_up),
             ),
-            palette::NET_DOWN_COLOR,
+            palette.net_down,
             *active == page,
             Message::SelectPage(page),
         ));
@@ -183,8 +185,8 @@ pub fn view(
             gettext("GPU"),
             model,
             live,
-            graph::sparkline(&usage_pts, None, 100.0, slots, palette::GPU_COLOR, None),
-            palette::GPU_COLOR,
+            graph::sparkline(&usage_pts, None, 100.0, slots, palette.gpu, None),
+            palette.gpu,
             *active == page,
             Message::SelectPage(page),
         ));

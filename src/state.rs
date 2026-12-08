@@ -7,7 +7,7 @@ use crate::settings::{GraphRange, ProcessArrangement};
 use crate::systemd::{
     Action as ServiceAction, BootTimes, Scope as ServiceScope, ServiceDetails, ServiceState,
 };
-use meridian_toolkit::Sorted;
+use gettextrs::ngettext;
 use meridian_toolkit::WindowGeometry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -206,10 +206,40 @@ pub struct ServiceRow {
     pub memory: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessSortColumn {
+    Name,
+    Cpu,
+    Memory,
+    Disk,
+    Gpu,
+    Pid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessSort {
+    pub column: ProcessSortColumn,
+    pub ascending: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceSortColumn {
+    Name,
+    State,
+    Startup,
+    Memory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceSort {
+    pub column: ServiceSortColumn,
+    pub ascending: bool,
+}
+
 #[derive(Debug, Clone)]
 pub enum ConfirmAction {
     SignalProcess {
-        pids: Vec<u32>,
+        pids: Vec<(u32, u64)>,
         name: String,
         signal: i32,
     },
@@ -238,26 +268,27 @@ pub enum Message {
     Tick,
     WindowChanged(WindowGeometry),
     ToggleDetails,
-    OpenDetails,
+    OpenProcessDetails(ProcessRowKey),
+    OpenServiceDetails(String),
     SetDetailsTab(DetailsTab),
 
     // Processes
     SetArrangement(ProcessArrangement),
     ToggleProcessSearch,
     ProcessSearchChanged(String),
-    ProcessSortChanged(Sorted),
+    ProcessSortChanged(ProcessSort),
     ProcessRowPressed(usize),
     ProcessRowStepped(usize),
     ProcessToggleExpand(ProcessRowKey),
     ProcessTableHovered(bool),
     JumpToPid(u32),
     AskSignalProcess {
-        pids: Vec<u32>,
+        pids: Vec<(u32, u64)>,
         name: String,
         signal: i32,
     },
     SendSignalImmediate {
-        pids: Vec<u32>,
+        pids: Vec<(u32, u64)>,
         name: String,
         signal: i32,
     },
@@ -277,7 +308,7 @@ pub enum Message {
     SetServiceFilter(ServiceFilter),
     ToggleServiceSearch,
     ServiceSearchChanged(String),
-    ServiceSortChanged(Sorted),
+    ServiceSortChanged(ServiceSort),
     ServiceRowPressed(usize),
     ServiceRowStepped(usize),
     ServicesLoaded(ServiceScope, Result<Vec<ServiceRow>, String>),
@@ -327,7 +358,7 @@ pub fn build_process_rows(
     my_uid: u32,
     query: &str,
     expanded: &HashSet<ProcessRowKey>,
-    sort: Sorted,
+    sort: ProcessSort,
 ) -> Vec<ProcessRow> {
     let needle = query.trim().to_lowercase();
     let visible: Vec<&ProcessSample> = processes
@@ -386,7 +417,7 @@ fn sample_to_row(sample: &ProcessSample, depth: usize, expanded: Option<bool>) -
 fn build_apps_rows(
     visible: &[&ProcessSample],
     expanded: &HashSet<ProcessRowKey>,
-    sort: Sorted,
+    sort: ProcessSort,
 ) -> Vec<ProcessRow> {
     let mut by_app: HashMap<Arc<str>, Vec<&ProcessSample>> = HashMap::new();
     let mut standalone: Vec<&ProcessSample> = Vec::new();
@@ -416,7 +447,12 @@ fn build_apps_rows(
             expanded: has_children.then_some(is_open),
             name: app.name.to_string(),
             subtitle: if has_children {
-                format!("{} processes", members.len())
+                ngettext(
+                    "{n} process",
+                    "{n} processes",
+                    u32::try_from(members.len()).unwrap_or(u32::MAX),
+                )
+                .replace("{n}", &members.len().to_string())
             } else {
                 members[0].user.to_string()
             },
@@ -456,7 +492,7 @@ fn build_apps_rows(
 fn build_tree_rows(
     visible: &[&ProcessSample],
     expanded: &HashSet<ProcessRowKey>,
-    sort: Sorted,
+    sort: ProcessSort,
 ) -> Vec<ProcessRow> {
     let by_pid: HashMap<u32, &ProcessSample> = visible.iter().map(|&p| (p.pid, p)).collect();
     let mut children_map: HashMap<u32, Vec<&ProcessSample>> = HashMap::new();
@@ -475,7 +511,7 @@ fn build_tree_rows(
         depth: usize,
         children_map: &HashMap<u32, Vec<&ProcessSample>>,
         expanded: &HashSet<ProcessRowKey>,
-        sort: Sorted,
+        sort: ProcessSort,
         out: &mut Vec<ProcessRow>,
     ) {
         let key = ProcessRowKey::Pid(sample.pid);
@@ -509,21 +545,66 @@ fn build_tree_rows(
     out
 }
 
-fn sort_rows(rows: &mut [ProcessRow], sort: Sorted) {
+fn sort_rows(rows: &mut [ProcessRow], sort: ProcessSort) {
     rows.sort_by(|a, b| compare_rows(a, b, sort));
 }
 
-fn compare_rows(a: &ProcessRow, b: &ProcessRow, sort: Sorted) -> std::cmp::Ordering {
+fn compare_rows(a: &ProcessRow, b: &ProcessRow, sort: ProcessSort) -> std::cmp::Ordering {
     let ord = match sort.column {
-        0 => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-        1 => a.cpu.total_cmp(&b.cpu),
-        2 => a.memory.cmp(&b.memory),
-        3 => a.disk.unwrap_or(0).cmp(&b.disk.unwrap_or(0)),
-        4 => a.gpu.unwrap_or(-1.0).total_cmp(&b.gpu.unwrap_or(-1.0)),
-        5 => a.pid.unwrap_or(0).cmp(&b.pid.unwrap_or(0)),
-        _ => std::cmp::Ordering::Equal,
+        ProcessSortColumn::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        ProcessSortColumn::Cpu => a.cpu.total_cmp(&b.cpu),
+        ProcessSortColumn::Memory => a.memory.cmp(&b.memory),
+        ProcessSortColumn::Disk => a.disk.unwrap_or(0).cmp(&b.disk.unwrap_or(0)),
+        ProcessSortColumn::Gpu => a.gpu.unwrap_or(-1.0).total_cmp(&b.gpu.unwrap_or(-1.0)),
+        ProcessSortColumn::Pid => a.pid.unwrap_or(0).cmp(&b.pid.unwrap_or(0)),
     };
     let ord = if sort.ascending { ord } else { ord.reverse() };
     ord.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         .then_with(|| a.pid.cmp(&b.pid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(pid: u32, name: &str, cpu: f64, memory: u64) -> ProcessSample {
+        ProcessSample {
+            pid,
+            ppid: 1,
+            start_time: 10,
+            uid: 1000,
+            user: Arc::from("alice"),
+            name: Arc::from(name),
+            command: Arc::from(name),
+            cpu,
+            memory,
+            disk: None,
+            gpu: None,
+            stopped: false,
+            app: None,
+        }
+    }
+
+    #[test]
+    fn process_rows_sort_by_logical_pid_column() {
+        let samples = vec![
+            sample(300, "gamma", 5.0, 100),
+            sample(100, "alpha", 1.0, 300),
+            sample(200, "beta", 9.0, 200),
+        ];
+        let rows = build_process_rows(
+            &samples,
+            ProcessArrangement::All,
+            true,
+            1000,
+            "",
+            &HashSet::new(),
+            ProcessSort {
+                column: ProcessSortColumn::Pid,
+                ascending: true,
+            },
+        );
+        let pids: Vec<Option<u32>> = rows.iter().map(|r| r.pid).collect();
+        assert_eq!(pids, vec![Some(100), Some(200), Some(300)]);
+    }
 }
