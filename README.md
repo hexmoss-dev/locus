@@ -1,7 +1,6 @@
 # Locus
 
-Locus is a system monitor for Wayland desktops, written in Rust with GTK 4 and libadwaita.
-It was made for the Meridian desktop but does not depend on it, so it runs on any other.
+Locus is a system monitor for Wayland desktops, written in Rust.
 
 ![The Processes page, with running apps and processes tinted by how much they use, beside a sidebar of graphs of the processor, memory, disks, network and graphics card](data/screenshots/processes.png)
 
@@ -30,8 +29,8 @@ load, how memory is divided, a disk's file systems and how full they are, a conn
 addresses, a graphics card's engines, and the processes using the most of it.
 
 Everything but services is read from `/proc` and `/sys` on a worker thread. Apps are
-recognised by the systemd unit the desktop starts them in, by the desktop file GLib launched
-them from, or, for apps D-Bus activates, by their program. Processes are read only while a
+recognized by the systemd unit the desktop starts them in, by the desktop file they were
+launched from, or, for apps D-Bus activates, by their program. Processes are read only while a
 page that shows them is visible, since that is most of the cost of a reading, and details of
 a device only while its page is; the sidebar's graphs keep going in the background, and
 while the window is hidden. Services are read at most every 5 seconds, and only while their
@@ -56,8 +55,7 @@ the owner.
     sudo just install                   # prefix /usr/local
     just prefix=$HOME/.local build install
 
-Build needs Rust 1.92, `blueprint-compiler`, `just`, gettext and the development packages
-for GTK 4.22 and libadwaita 1.8 or newer. `just run` starts the debug build without
+Build needs Rust 1.92, `just`, and gettext. `just run` starts the debug build without
 installing it. `just uninstall` removes what `install` put in place, with the same prefix.
 
 The interface is available in English, Russian and Ukrainian.
