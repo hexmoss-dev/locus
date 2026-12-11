@@ -45,8 +45,8 @@
   <url type="vcs-browser">https://github.com/sachesi/locus</url>
   <developer id="io.github.sachesi"><name>sachesi</name></developer>
   <branding>
-    <color type="primary" scheme_preference="light">#99c1f1</color>
-    <color type="primary" scheme_preference="dark">#1c71d8</color>
+    <color type="primary" scheme_preference="light">#b6dcc1</color>
+    <color type="primary" scheme_preference="dark">#007740</color>
   </branding>
   <content_rating type="oars-1.1"/>
   <requires>
