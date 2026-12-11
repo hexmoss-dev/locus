@@ -459,12 +459,25 @@ impl LocusApp {
             Message::WindowChanged(geom) => {
                 let was_suspended = self.suspended;
                 self.suspended = geom.state.suspended;
+                let prev = (
+                    self.settings.window_width,
+                    self.settings.window_height,
+                    self.settings.window_maximized,
+                );
                 if !geom.state.maximized && geom.width >= 360.0 && geom.height >= 294.0 {
                     self.settings.window_width = geom.width.round() as u32;
                     self.settings.window_height = geom.height.round() as u32;
                 }
                 self.settings.window_maximized = geom.state.maximized;
-                self.settings.save();
+                if prev
+                    != (
+                        self.settings.window_width,
+                        self.settings.window_height,
+                        self.settings.window_maximized,
+                    )
+                {
+                    self.settings.save();
+                }
                 if was_suspended && !self.suspended {
                     self.trigger_sample();
                     return true;

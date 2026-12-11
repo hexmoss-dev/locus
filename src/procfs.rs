@@ -22,8 +22,9 @@ pub struct Stat<'a> {
 pub fn parse_stat(text: &str) -> Option<Stat<'_>> {
     // The name sits in parentheses and may itself hold spaces and parentheses, so it ends
     // at the last closing one.
-    let open = text.find('(')?;
-    let close = text.rfind(')')?;
+    let bytes = text.as_bytes();
+    let open = bytes.iter().position(|&b| b == b'(')?;
+    let close = bytes.iter().rposition(|&b| b == b')')?;
     let comm = text.get(open + 1..close)?;
     let mut fields = text.get(close + 1..)?.split_ascii_whitespace();
     let state = fields.next()?.chars().next()?;
@@ -55,9 +56,19 @@ pub fn parse_statm(text: &str) -> Option<(u64, u64)> {
 
 /// Bytes read from and written to storage, from `/proc/<pid>/io`.
 pub fn parse_io(text: &str) -> Option<(u64, u64)> {
-    let read = field(text, "read_bytes:")?;
-    let written = field(text, "write_bytes:")?;
-    Some((read, written))
+    let mut read = None;
+    let mut written = None;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("read_bytes:") {
+            read = first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("write_bytes:") {
+            written = first_u64(rest);
+        }
+        if read.is_some() && written.is_some() {
+            break;
+        }
+    }
+    Some((read?, written?))
 }
 
 /// The real user id from `/proc/<pid>/status`.
@@ -122,15 +133,23 @@ pub fn parse_cpu_times(text: &str) -> Vec<CpuTimes> {
     text.lines()
         .take_while(|l| l.starts_with("cpu"))
         .filter_map(|line| {
-            let values: Vec<u64> = line
-                .split_ascii_whitespace()
-                .skip(1)
-                .map_while(|v| v.parse().ok())
-                .collect();
+            let mut total = 0u64;
+            let mut idle = None;
+            let mut iowait = 0u64;
             // user nice system idle iowait irq softirq steal; guest and guest_nice are
             // counted in user and nice already.
-            let total: u64 = values.iter().take(8).sum();
-            let idle = values.get(3)? + values.get(4).copied().unwrap_or(0);
+            for (idx, field) in line.split_ascii_whitespace().skip(1).take(8).enumerate() {
+                let Ok(val) = field.parse::<u64>() else {
+                    break;
+                };
+                total += val;
+                if idx == 3 {
+                    idle = Some(val);
+                } else if idx == 4 {
+                    iowait = val;
+                }
+            }
+            let idle = idle? + iowait;
             Some(CpuTimes {
                 busy: total.saturating_sub(idle),
                 total,
@@ -155,13 +174,29 @@ pub struct Memory {
 }
 
 pub fn parse_meminfo(text: &str) -> Memory {
-    let kib = |key: &str| field(text, key).unwrap_or(0) * 1024;
-    let total = kib("MemTotal:");
-    let available = kib("MemAvailable:");
-    let swap_total = kib("SwapTotal:");
-    let swap_free = kib("SwapFree:");
-    let free = kib("MemFree:");
-    let buffers = kib("Buffers:");
+    let (mut total, mut available, mut swap_total, mut swap_free) = (0, 0, 0, 0);
+    let (mut free, mut buffers, mut committed) = (0, 0, 0);
+    let mut found = 0u8;
+    for line in text.lines() {
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let target = match key {
+            "MemTotal" => &mut total,
+            "MemFree" => &mut free,
+            "MemAvailable" => &mut available,
+            "Buffers" => &mut buffers,
+            "SwapTotal" => &mut swap_total,
+            "SwapFree" => &mut swap_free,
+            "Committed_AS" => &mut committed,
+            _ => continue,
+        };
+        *target = first_u64(rest).unwrap_or(0) * 1024;
+        found += 1;
+        if found == 7 {
+            break;
+        }
+    }
     Memory {
         total,
         used: total.saturating_sub(available),
@@ -169,7 +204,7 @@ pub fn parse_meminfo(text: &str) -> Memory {
         buffers,
         cache: available.saturating_sub(free).saturating_sub(buffers),
         available,
-        committed: kib("Committed_AS:"),
+        committed,
         swap_total,
         swap_used: swap_total.saturating_sub(swap_free),
     }
@@ -531,9 +566,8 @@ pub fn parse_fd_mode(text: &str) -> Option<u32> {
     Some(u32::from_str_radix(flags.trim(), 8).ok()? & 3)
 }
 
-/// The number after `key` on its own line of a `key: value` file.
-fn field(text: &str, key: &str) -> Option<u64> {
-    let rest = text.lines().find_map(|l| l.strip_prefix(key))?;
+/// The first ASCII unsigned integer token in `rest`.
+fn first_u64(rest: &str) -> Option<u64> {
     rest.split_ascii_whitespace().next()?.parse().ok()
 }
 
