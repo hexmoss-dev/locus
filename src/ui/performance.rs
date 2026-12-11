@@ -11,7 +11,7 @@ use crate::ui::palette::Palette;
 use crate::ui::widgets::{
     file_systems_section, segment_bar, stat_card, top_processes_section, with_range_controls,
 };
-use gettextrs::gettext;
+use gettextrs::{gettext, ngettext};
 use meridian_toolkit::{Page, Section, View, empty_state, section, sections, wrap_box};
 
 pub struct PerformanceContext<'a> {
@@ -36,7 +36,10 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
         .cpu_model
         .as_deref()
         .map(str::to_owned)
-        .unwrap_or_else(|| format!("{} {}", system.cores.len(), gettext("cores")));
+        .unwrap_or_else(|| {
+            let count = u32::try_from(system.cores.len()).unwrap_or(u32::MAX);
+            ngettext("{n} core", "{n} cores", count).replace("{n}", &system.cores.len().to_string())
+        });
 
     let main_chart = graph::chart(
         &[GraphSeries {
@@ -509,7 +512,7 @@ fn network_page_view(ctx: &PerformanceContext<'_>, link: &Link) -> Page<Message>
         if let Some(mbps) = detail.speed {
             stats.push(stat_card(
                 gettext("Link Speed"),
-                format!("{mbps} Mb/s"),
+                gettext("{value} Mb/s").replace("{value}", &mbps.to_string()),
                 false,
             ));
         }
