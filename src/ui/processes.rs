@@ -280,6 +280,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         })
     })
     .row_selected(move |idx| selected_index == Some(idx))
+    .washed()
     .on_press(|idx, _| Message::ProcessRowPressed(idx))
     .on_step(selected_index, |idx, _| Message::ProcessRowStepped(idx))
     .each_row(move |idx, row_view| {

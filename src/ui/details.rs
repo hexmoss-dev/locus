@@ -127,7 +127,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
             .ellipsize()
             .align(Align::Start, Align::Center),
         wrap_box(actions).spacing(6.0),
-        tabs,
+        tabs.align(Align::Center, Align::Center),
     ]
     .spacing(8.0);
 
@@ -219,8 +219,10 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
             label(proc.command.clone())
                 .font(Font::MONOSPACE.size(12.0))
                 .wrap()
-                .selectable(),
+                .selectable()
+                .align(Align::Start, Align::Center),
         ]
+        .align(Align::Fill, Align::Start)
         .padding(Insets::all(10.0));
         parts.push(section(gettext("Command")).rows([cmd_card]).into());
     }
@@ -314,6 +316,7 @@ fn process_files(details: Option<&process_details::Details>) -> View<Message> {
                     .font(Font::MONOSPACE.size(12.0))
                     .ellipsize_in_middle()
                     .selectable()
+                    .align(Align::Start, Align::Center)
                     .expand_width(),
                 badge(mode, BadgeKind::Neutral),
             ]
@@ -354,8 +357,12 @@ fn process_network(details: Option<&process_details::Details>) -> View<Message> 
                 label(endpoint)
                     .font(Font::MONOSPACE.size(12.0))
                     .ellipsize_in_middle()
-                    .selectable(),
-                label(state_text).font(Font::SMALL).opacity(DIM),
+                    .selectable()
+                    .align(Align::Start, Align::Center),
+                label(state_text)
+                    .font(Font::SMALL)
+                    .opacity(DIM)
+                    .align(Align::Start, Align::Center),
             ]
             .spacing(2.0)
             .padding(Insets::xy(12.0, 8.0))
@@ -493,6 +500,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
             label(svc.state.name.trim_end_matches(".service"))
                 .font(Font::TITLE)
                 .ellipsize()
+                .align(Align::Start, Align::Center)
                 .expand_width(),
             badge(svc.state.active.clone(), kind),
         ]
@@ -501,7 +509,8 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         label(svc.state.description.clone())
             .font(Font::SMALL)
             .opacity(DIM)
-            .wrap(),
+            .wrap()
+            .align(Align::Start, Align::Center),
         wrap_box(action_btns).spacing(6.0),
         card_list(info_rows),
         section(gettext("Recent Log")).content(recent_log),
@@ -543,6 +552,7 @@ pub fn full_log_dialog(modal: &FullLogModal) -> View<Message> {
         body,
     )
     .width(680.0)
+    .max_height(600.0)
     .into()
 }
 

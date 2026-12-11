@@ -299,6 +299,7 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
         })
     })
     .row_selected(move |idx| selected_idx == Some(idx))
+    .washed()
     .on_press(|idx, _| Message::ServiceRowPressed(idx))
     .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
     .each_row(move |idx, row_view| {

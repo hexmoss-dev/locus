@@ -190,7 +190,7 @@ impl LocusApp {
         }));
     }
 
-    fn rebuild_process_rows(&mut self) {
+    fn refresh_process_rows_for_snapshot(&mut self) {
         if self.process_table_hovered && !self.process_rows.is_empty() {
             // Keep existing row order while hovering so clicks never miss a moving target,
             // refreshing only the live numbers in place.
@@ -209,7 +209,10 @@ impl LocusApp {
             }
             return;
         }
+        self.rebuild_process_rows();
+    }
 
+    fn rebuild_process_rows(&mut self) {
         self.process_rows = build_process_rows(
             &self.processes,
             self.settings.arrangement,
@@ -371,7 +374,7 @@ impl LocusApp {
         self.system = snapshot.system;
         if let Some(procs) = snapshot.processes {
             self.processes = procs;
-            self.rebuild_process_rows();
+            self.refresh_process_rows_for_snapshot();
             if let Some(row) = self.selected_process_row() {
                 let pid_key = row
                     .pid
@@ -1285,5 +1288,12 @@ mod tests {
 
         driver.shortcut("<Control>f");
         assert!(driver.with(|app| app.process_search_open));
+
+        driver.send(Message::ProcessTableHovered(true));
+        driver.send(Message::ProcessSearchChanged(
+            "zzzznonexistent-process".to_owned(),
+        ));
+        assert!(driver.with(|app| app.process_rows.is_empty()));
+        assert!(driver.shows("No Matching Processes"));
     }
 }

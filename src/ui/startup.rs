@@ -212,5 +212,6 @@ pub fn add_app_dialog(apps: &[AddAppEntry], query: &str) -> View<Message> {
 
     dialog(gettext("Add Startup App"), Message::CloseAddAppDialog, body)
         .width(440.0)
+        .max_height(520.0)
         .into()
 }
