@@ -11,9 +11,12 @@ readme = "README.md"
 [dependencies]
 gettext-rs = { version = "0.8.0", features = ["gettext-system"] }
 libc = "0.2"
-meridian-desktop = { path = "../meridian/crates/meridian-desktop" }
-meridian-toolkit = { path = "../meridian/crates/meridian-toolkit" }
+meridian-desktop = "0.1.1"
+meridian-toolkit = "0.1.1"
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+meridian-toolkit = { version = "0.1.1", features = ["testing"] }
 
 [profile.dev]
 debug = "line-tables-only"

@@ -184,7 +184,7 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
         pinned_items.push(search_bar(true, field));
     }
     if !pinned_items.is_empty() {
-        page = page.pinned(Some(column(pinned_items).into()));
+        page = page.pinned(column(pinned_items));
     }
 
     page
@@ -227,95 +227,90 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
     let rows_menu = Rc::clone(&rows);
     let col_kinds_for_cells = col_kinds.clone();
 
-    column![
-        View::from(
-            table(columns, rows.len(), move |row_idx, col_idx| {
-                let Some(item) = rows_cells.get(row_idx) else {
-                    return label("").into();
-                };
-                match col_kinds_for_cells
-                    .get(col_idx)
-                    .copied()
-                    .unwrap_or(ServiceSortColumn::Name)
-                {
-                    ServiceSortColumn::Name => column![
-                        label(item.state.name.trim_end_matches(".service"))
-                            .font(Font::BODY)
-                            .ellipsize()
-                            .align(Align::Start, Align::Center),
-                        label(item.state.description.clone())
-                            .font(Font::SMALL)
-                            .opacity(DIM)
-                            .ellipsize()
-                            .align(Align::Start, Align::Center),
-                    ]
-                    .spacing(1.0)
-                    .align(Align::Fill, Align::Center)
-                    .into(),
-                    ServiceSortColumn::State => {
-                        let kind = match item.state.active.as_str() {
-                            "active" => BadgeKind::Success,
-                            "failed" => BadgeKind::Error,
-                            "activating" | "deactivating" => BadgeKind::Warning,
-                            _ => BadgeKind::Neutral,
-                        };
-                        let text = if item.state.sub.is_empty() || item.state.sub == "dead" {
-                            item.state.active.clone()
-                        } else {
-                            format!("{} ({})", item.state.active, item.state.sub)
-                        };
-                        badge(text, kind).align(Align::Start, Align::Center)
-                    }
-                    ServiceSortColumn::Startup => label(if item.state.file_state.is_empty() {
-                        "—".to_owned()
-                    } else {
-                        item.state.file_state.clone()
-                    })
+    table(columns, rows.len(), move |row_idx, col_idx| {
+        let Some(item) = rows_cells.get(row_idx) else {
+            return label("").into();
+        };
+        match col_kinds_for_cells
+            .get(col_idx)
+            .copied()
+            .unwrap_or(ServiceSortColumn::Name)
+        {
+            ServiceSortColumn::Name => column![
+                label(item.state.name.trim_end_matches(".service"))
+                    .font(Font::BODY)
+                    .ellipsize()
+                    .align(Align::Start, Align::Center),
+                label(item.state.description.clone())
                     .font(Font::SMALL)
                     .opacity(DIM)
                     .ellipsize()
-                    .align(Align::Start, Align::Center)
-                    .into(),
-                    ServiceSortColumn::Memory => {
-                        let text = if item.memory == 0 {
-                            "—".to_owned()
-                        } else {
-                            format::size(item.memory)
-                        };
-                        label(text)
-                            .font(Font::BODY.tabular())
-                            .align(Align::End, Align::Center)
-                            .into()
-                    }
-                }
-            })
-            .row_height(42.0)
-            .sorted(visual_sort, move |sorted| {
-                let column = col_kinds
-                    .get(sorted.column)
-                    .copied()
-                    .unwrap_or(ServiceSortColumn::Name);
-                Message::ServiceSortChanged(ServiceSort {
-                    column,
-                    ascending: sorted.ascending,
-                })
-            })
-            .selected(move |idx| selected_idx == Some(idx))
-            .on_press(|idx, _| Message::ServiceRowPressed(idx))
-            .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
-            .each_row(move |idx, row_view| {
-                let Some(item) = rows_menu.get(idx).cloned() else {
-                    return row_view;
+                    .align(Align::Start, Align::Center),
+            ]
+            .spacing(1.0)
+            .align(Align::Fill, Align::Center)
+            .into(),
+            ServiceSortColumn::State => {
+                let kind = match item.state.active.as_str() {
+                    "active" => BadgeKind::Success,
+                    "failed" => BadgeKind::Error,
+                    "activating" | "deactivating" => BadgeKind::Warning,
+                    _ => BadgeKind::Neutral,
                 };
-                let unit_name = item.state.name.clone();
-                row_view
-                    .context_menu(move || service_context_menu(scope, &item))
-                    .accessible_name(unit_name)
-            }),
-        )
-        .expand()
-    ]
-    .padding(Insets::x(6.0))
+                let text = if item.state.sub.is_empty() || item.state.sub == "dead" {
+                    item.state.active.clone()
+                } else {
+                    format!("{} ({})", item.state.active, item.state.sub)
+                };
+                badge(text, kind).align(Align::Start, Align::Center)
+            }
+            ServiceSortColumn::Startup => label(if item.state.file_state.is_empty() {
+                "—".to_owned()
+            } else {
+                item.state.file_state.clone()
+            })
+            .font(Font::SMALL)
+            .opacity(DIM)
+            .ellipsize()
+            .align(Align::Start, Align::Center)
+            .into(),
+            ServiceSortColumn::Memory => {
+                let text = if item.memory == 0 {
+                    "—".to_owned()
+                } else {
+                    format::size(item.memory)
+                };
+                label(text)
+                    .font(Font::BODY.tabular())
+                    .align(Align::End, Align::Center)
+                    .into()
+            }
+        }
+    })
+    .row_height(42.0)
+    .sorted(visual_sort, move |sorted| {
+        let column = col_kinds
+            .get(sorted.column)
+            .copied()
+            .unwrap_or(ServiceSortColumn::Name);
+        Message::ServiceSortChanged(ServiceSort {
+            column,
+            ascending: sorted.ascending,
+        })
+    })
+    .row_selected(move |idx| selected_idx == Some(idx))
+    .on_press(|idx, _| Message::ServiceRowPressed(idx))
+    .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
+    .each_row(move |idx, row_view| {
+        let Some(item) = rows_menu.get(idx).cloned() else {
+            return row_view;
+        };
+        let unit_name = item.state.name.clone();
+        row_view
+            .context_menu(move || service_context_menu(scope, &item))
+            .accessible_name(unit_name)
+    })
+    .expand()
     .into()
 }
 

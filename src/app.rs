@@ -426,14 +426,12 @@ impl LocusApp {
                 .into(),
         }
     }
-}
-
-impl App for LocusApp {
-    type Message = Message;
-
-    fn update(&mut self, message: Message) {
+    fn apply_message(&mut self, message: Message) -> bool {
         match message {
             Message::SelectPage(page) => {
+                if self.active_page == page {
+                    return false;
+                }
                 self.active_page = page.clone();
                 match page {
                     PageId::Services if self.service_rows.is_empty() => {
@@ -445,9 +443,16 @@ impl App for LocusApp {
                     _ => {}
                 }
                 self.trigger_sample();
+                true
             }
-            Message::SnapshotArrived(snapshot) => self.handle_snapshot(*snapshot),
-            Message::Tick => self.trigger_sample(),
+            Message::SnapshotArrived(snapshot) => {
+                self.handle_snapshot(*snapshot);
+                !self.suspended
+            }
+            Message::Tick => {
+                self.trigger_sample();
+                false
+            }
             Message::WindowChanged(geom) => {
                 let was_suspended = self.suspended;
                 self.suspended = geom.state.suspended;
@@ -459,7 +464,9 @@ impl App for LocusApp {
                 self.settings.save();
                 if was_suspended && !self.suspended {
                     self.trigger_sample();
+                    return true;
                 }
+                false
             }
             Message::ToggleDetails => {
                 self.details_open = !self.details_open;
@@ -470,24 +477,95 @@ impl App for LocusApp {
                         self.refresh_process_details();
                     }
                 }
+                true
             }
             Message::OpenProcessDetails(key) => {
                 self.selected_process = Some(key);
                 self.details_open = true;
                 self.refresh_process_details();
+                true
             }
             Message::OpenServiceDetails(unit) => {
                 self.selected_service = Some(unit);
                 self.details_open = true;
                 self.refresh_service_details();
+                true
             }
-            Message::SetDetailsTab(tab) => self.details_tab = tab,
+            Message::SetDetailsTab(tab) => {
+                if self.details_tab == tab {
+                    return false;
+                }
+                self.details_tab = tab;
+                true
+            }
 
             // Processes
+            Message::SetArrangement(_)
+            | Message::ToggleProcessSearch
+            | Message::ProcessSearchChanged(_)
+            | Message::ProcessSortChanged(_)
+            | Message::ProcessRowPressed(_)
+            | Message::ProcessRowStepped(_)
+            | Message::ProcessToggleExpand(_)
+            | Message::ProcessTableHovered(_)
+            | Message::JumpToPid(_)
+            | Message::AskSignalProcess { .. }
+            | Message::SendSignalImmediate { .. }
+            | Message::SetNice { .. }
+            | Message::SetIdlePriority { .. }
+            | Message::ProcessDetailsLoaded(_, _)
+            | Message::CopyText(_, _) => self.apply_process_message(message),
+
+            // Services
+            Message::SetServiceScope(_)
+            | Message::SetServiceFilter(_)
+            | Message::ToggleServiceSearch
+            | Message::ServiceSearchChanged(_)
+            | Message::ServiceSortChanged(_)
+            | Message::ServiceRowPressed(_)
+            | Message::ServiceRowStepped(_)
+            | Message::ServicesLoaded(_, _)
+            | Message::ServiceDetailsLoaded(_, _, _)
+            | Message::RunServiceAction(_, _, _)
+            | Message::ServiceActionDone(_, _)
+            | Message::OpenFullLog(_, _)
+            | Message::FullLogLoaded(_, _)
+            | Message::FullLogSearchChanged(_)
+            | Message::CloseFullLog => self.apply_service_message(message),
+
+            // Startup
+            Message::StartupLoaded { .. }
+            | Message::ToggleStartupEntry(_, _)
+            | Message::AskRemoveStartup(_)
+            | Message::OpenAddAppDialog
+            | Message::AddAppSearchChanged(_)
+            | Message::AddStartupApp(_)
+            | Message::CloseAddAppDialog
+            | Message::StartupChanged(_) => self.apply_startup_message(message),
+
+            // Preferences, graph range, and confirmation alert
+            Message::SetGraphRange(_)
+            | Message::OpenPreferences
+            | Message::ClosePreferences
+            | Message::SetResourcesInterval(_)
+            | Message::SetProcessesInterval(_)
+            | Message::SetBinaryUnits(_)
+            | Message::SetShowAllProcesses(_)
+            | Message::ConfirmProceed
+            | Message::ConfirmCancel => self.apply_settings_or_confirm_message(message),
+        }
+    }
+
+    fn apply_process_message(&mut self, message: Message) -> bool {
+        match message {
             Message::SetArrangement(arr) => {
+                if self.settings.arrangement == arr {
+                    return false;
+                }
                 self.settings.arrangement = arr;
                 self.settings.save();
                 self.rebuild_process_rows();
+                true
             }
             Message::ToggleProcessSearch => {
                 self.process_search_open = !self.process_search_open;
@@ -495,21 +573,35 @@ impl App for LocusApp {
                     self.process_search_query.clear();
                     self.rebuild_process_rows();
                 }
+                true
             }
             Message::ProcessSearchChanged(query) => {
+                if self.process_search_query == query {
+                    return false;
+                }
                 self.process_search_query = query;
                 self.rebuild_process_rows();
+                true
             }
             Message::ProcessSortChanged(sort) => {
+                if self.process_sort == sort && !self.process_table_hovered {
+                    return false;
+                }
                 self.process_sort = sort;
                 self.process_table_hovered = false;
                 self.rebuild_process_rows();
+                true
             }
             Message::ProcessRowPressed(idx) | Message::ProcessRowStepped(idx) => {
-                if let Some(row) = self.process_rows.get(idx) {
-                    self.selected_process = Some(row.key.clone());
-                    self.refresh_process_details();
+                let Some(row) = self.process_rows.get(idx) else {
+                    return false;
+                };
+                if self.selected_process.as_ref() == Some(&row.key) {
+                    return false;
                 }
+                self.selected_process = Some(row.key.clone());
+                self.refresh_process_details();
+                true
             }
             Message::ProcessToggleExpand(key) => {
                 if !self.process_expanded.remove(&key) {
@@ -517,12 +609,18 @@ impl App for LocusApp {
                 }
                 self.process_table_hovered = false;
                 self.rebuild_process_rows();
+                true
             }
             Message::ProcessTableHovered(hovered) => {
+                if self.process_table_hovered == hovered {
+                    return false;
+                }
                 self.process_table_hovered = hovered;
                 if !hovered {
                     self.rebuild_process_rows();
+                    return true;
                 }
+                false
             }
             Message::JumpToPid(pid) => {
                 self.active_page = PageId::Processes;
@@ -530,13 +628,16 @@ impl App for LocusApp {
                 self.details_open = true;
                 self.rebuild_process_rows();
                 self.refresh_process_details();
+                true
             }
             Message::AskSignalProcess { pids, name, signal } => {
                 self.confirm = Some(ConfirmAction::SignalProcess { pids, name, signal });
+                true
             }
             Message::SendSignalImmediate { pids, name, signal } => {
                 self.send_signal(&pids, &name, signal);
                 self.trigger_sample();
+                false
             }
             Message::SetNice { pids, nice } => {
                 let mut ok = true;
@@ -552,6 +653,7 @@ impl App for LocusApp {
                         .toast(gettext("Permission denied changing priority"));
                 }
                 self.refresh_process_details();
+                false
             }
             Message::SetIdlePriority { pids, idle } => {
                 let mut ok = true;
@@ -567,28 +669,41 @@ impl App for LocusApp {
                         .toast(gettext("Permission denied changing scheduling policy"));
                 }
                 self.refresh_process_details();
+                false
             }
             Message::ProcessDetailsLoaded(key, det) => {
-                if self.selected_process.as_ref() == Some(&key) {
-                    self.process_details_cache = Some((key, *det));
+                if self.selected_process.as_ref() != Some(&key) {
+                    return false;
                 }
+                self.process_details_cache = Some((key, *det));
+                true
             }
             Message::CopyText(text, toast_msg) => {
                 self.sender.copy_text(text);
                 self.sender.toast(toast_msg);
+                false
             }
+            _ => unreachable!(),
+        }
+    }
 
-            // Services
+    fn apply_service_message(&mut self, message: Message) -> bool {
+        match message {
             Message::SetServiceScope(scope) => {
-                if self.service_scope != scope {
-                    self.service_scope = scope;
-                    self.selected_service = None;
-                    self.service_details_cache = None;
-                    self.service_log_snippet.clear();
-                    self.refresh_services();
+                if self.service_scope == scope {
+                    return false;
                 }
+                self.service_scope = scope;
+                self.selected_service = None;
+                self.service_details_cache = None;
+                self.service_log_snippet.clear();
+                self.refresh_services();
+                true
             }
             Message::SetServiceFilter(filter) => {
+                if self.service_filter == filter {
+                    return false;
+                }
                 self.service_filter = filter;
                 self.service_visible = services::filter_and_sort(
                     &self.service_rows,
@@ -596,6 +711,7 @@ impl App for LocusApp {
                     &self.service_search_query,
                     self.service_sort,
                 );
+                true
             }
             Message::ToggleServiceSearch => {
                 self.service_search_open = !self.service_search_open;
@@ -608,8 +724,12 @@ impl App for LocusApp {
                         self.service_sort,
                     );
                 }
+                true
             }
             Message::ServiceSearchChanged(query) => {
+                if self.service_search_query == query {
+                    return false;
+                }
                 self.service_search_query = query;
                 self.service_visible = services::filter_and_sort(
                     &self.service_rows,
@@ -617,8 +737,12 @@ impl App for LocusApp {
                     &self.service_search_query,
                     self.service_sort,
                 );
+                true
             }
             Message::ServiceSortChanged(sort) => {
+                if self.service_sort == sort {
+                    return false;
+                }
                 self.service_sort = sort;
                 self.service_visible = services::filter_and_sort(
                     &self.service_rows,
@@ -626,16 +750,22 @@ impl App for LocusApp {
                     &self.service_search_query,
                     self.service_sort,
                 );
+                true
             }
             Message::ServiceRowPressed(idx) | Message::ServiceRowStepped(idx) => {
-                if let Some(row) = self.service_visible.get(idx) {
-                    self.selected_service = Some(row.state.name.clone());
-                    self.refresh_service_details();
+                let Some(row) = self.service_visible.get(idx) else {
+                    return false;
+                };
+                if self.selected_service.as_deref() == Some(row.state.name.as_str()) {
+                    return false;
                 }
+                self.selected_service = Some(row.state.name.clone());
+                self.refresh_service_details();
+                true
             }
             Message::ServicesLoaded(scope, result) => {
                 if scope != self.service_scope {
-                    return;
+                    return false;
                 }
                 self.services_loading = false;
                 match result {
@@ -653,14 +783,17 @@ impl App for LocusApp {
                         self.services_error = Some(err);
                     }
                 }
+                true
             }
             Message::ServiceDetailsLoaded(unit, details, log) => {
-                if self.selected_service.as_deref() == Some(unit.as_str()) {
-                    if let Ok(det) = details {
-                        self.service_details_cache = Some((unit, det));
-                    }
-                    self.service_log_snippet = log;
+                if self.selected_service.as_deref() != Some(unit.as_str()) {
+                    return false;
                 }
+                if let Ok(det) = details {
+                    self.service_details_cache = Some((unit, det));
+                }
+                self.service_log_snippet = log;
+                true
             }
             Message::RunServiceAction(scope, unit, action) => {
                 self.sender
@@ -669,23 +802,28 @@ impl App for LocusApp {
                         Message::ServiceActionDone(unit, res)
                     })
                     .detach();
+                false
             }
-            Message::ServiceActionDone(unit, result) => match result {
-                Ok(()) => {
-                    self.sender
-                        .toast(format!("{}: {unit}", gettext("Updated service")));
-                    self.refresh_services();
-                    self.refresh_service_details();
+            Message::ServiceActionDone(unit, result) => {
+                match result {
+                    Ok(()) => {
+                        self.sender
+                            .toast(format!("{}: {unit}", gettext("Updated service")));
+                        self.refresh_services();
+                        self.refresh_service_details();
+                    }
+                    Err(err) => {
+                        self.sender.toast(format!("{unit}: {err}"));
+                    }
                 }
-                Err(err) => {
-                    self.sender.toast(format!("{unit}: {err}"));
-                }
-            },
+                false
+            }
             Message::OpenFullLog(scope, unit) => {
                 self.log_task = Some(self.sender.spawn_blocking(move || {
                     let res = systemd::read_log(scope, &unit, 1000);
                     Message::FullLogLoaded(unit, res)
                 }));
+                false
             }
             Message::FullLogLoaded(unit, result) => match result {
                 Ok(text) => {
@@ -699,17 +837,30 @@ impl App for LocusApp {
                         text: body,
                         query: String::new(),
                     });
+                    true
                 }
-                Err(err) => self.sender.toast(err),
+                Err(err) => {
+                    self.sender.toast(err);
+                    false
+                }
             },
             Message::FullLogSearchChanged(query) => {
-                if let Some(modal) = &mut self.full_log {
-                    modal.query = query;
+                let Some(modal) = &mut self.full_log else {
+                    return false;
+                };
+                if modal.query == query {
+                    return false;
                 }
+                modal.query = query;
+                true
             }
-            Message::CloseFullLog => self.full_log = None,
+            Message::CloseFullLog => self.full_log.take().is_some(),
+            _ => unreachable!(),
+        }
+    }
 
-            // Startup
+    fn apply_startup_message(&mut self, message: Message) -> bool {
+        match message {
             Message::StartupLoaded {
                 entries,
                 start_times,
@@ -720,6 +871,7 @@ impl App for LocusApp {
                 self.startup_times = start_times;
                 self.boot_times = boot;
                 self.slowest_services = slowest;
+                true
             }
             Message::ToggleStartupEntry(entry, enabled) => {
                 self.sender
@@ -729,9 +881,11 @@ impl App for LocusApp {
                         )
                     })
                     .detach();
+                false
             }
             Message::AskRemoveStartup(entry) => {
                 self.confirm = Some(ConfirmAction::RemoveStartup(entry));
+                true
             }
             Message::OpenAddAppDialog => {
                 let existing: HashSet<&str> =
@@ -750,8 +904,15 @@ impl App for LocusApp {
                 self.installed_apps = list;
                 self.add_app_query.clear();
                 self.add_app_open = true;
+                true
             }
-            Message::AddAppSearchChanged(query) => self.add_app_query = query,
+            Message::AddAppSearchChanged(query) => {
+                if self.add_app_query == query {
+                    return false;
+                }
+                self.add_app_query = query;
+                true
+            }
             Message::AddStartupApp(desktop_id) => {
                 self.add_app_open = false;
                 self.sender
@@ -761,63 +922,120 @@ impl App for LocusApp {
                         )
                     })
                     .detach();
+                true
             }
-            Message::CloseAddAppDialog => self.add_app_open = false,
+            Message::CloseAddAppDialog => {
+                if !self.add_app_open {
+                    return false;
+                }
+                self.add_app_open = false;
+                true
+            }
             Message::StartupChanged(result) => {
                 if let Err(err) = result {
                     self.sender.toast(err);
                 }
                 self.refresh_startup();
+                false
             }
+            _ => unreachable!(),
+        }
+    }
 
-            // Preferences & graph range
+    fn apply_settings_or_confirm_message(&mut self, message: Message) -> bool {
+        match message {
             Message::SetGraphRange(range) => {
+                if self.settings.graph_range == range {
+                    return false;
+                }
                 self.settings.graph_range = range;
                 self.settings.save();
+                true
             }
-            Message::OpenPreferences => self.preferences_open = true,
-            Message::ClosePreferences => self.preferences_open = false,
+            Message::OpenPreferences => {
+                if self.preferences_open {
+                    return false;
+                }
+                self.preferences_open = true;
+                true
+            }
+            Message::ClosePreferences => {
+                if !self.preferences_open {
+                    return false;
+                }
+                self.preferences_open = false;
+                true
+            }
             Message::SetResourcesInterval(secs) => {
+                if self.settings.resources_interval == secs {
+                    return false;
+                }
                 self.settings.resources_interval = secs;
                 self.settings.save();
+                true
             }
             Message::SetProcessesInterval(secs) => {
+                if self.settings.processes_interval == secs {
+                    return false;
+                }
                 self.settings.processes_interval = secs;
                 self.settings.save();
+                true
             }
             Message::SetBinaryUnits(binary) => {
+                if self.settings.binary_units == binary {
+                    return false;
+                }
                 self.settings.binary_units = binary;
                 format::set_binary(binary);
                 self.settings.save();
+                true
             }
             Message::SetShowAllProcesses(all) => {
+                if self.settings.show_all_processes == all {
+                    return false;
+                }
                 self.settings.show_all_processes = all;
                 self.settings.save();
                 self.rebuild_process_rows();
+                true
             }
-
-            // Confirmation dialog
             Message::ConfirmProceed => {
-                if let Some(action) = self.confirm.take() {
-                    match action {
-                        ConfirmAction::SignalProcess { pids, name, signal } => {
-                            self.send_signal(&pids, &name, signal);
-                            self.trigger_sample();
-                        }
-                        ConfirmAction::RemoveStartup(entry) => {
-                            self.sender
-                                .spawn_blocking(move || {
-                                    Message::StartupChanged(
-                                        autostart::remove(&entry).map_err(|e| e.to_string()),
-                                    )
-                                })
-                                .detach();
-                        }
+                let Some(action) = self.confirm.take() else {
+                    return false;
+                };
+                match action {
+                    ConfirmAction::SignalProcess { pids, name, signal } => {
+                        self.send_signal(&pids, &name, signal);
+                        self.trigger_sample();
+                    }
+                    ConfirmAction::RemoveStartup(entry) => {
+                        self.sender
+                            .spawn_blocking(move || {
+                                Message::StartupChanged(
+                                    autostart::remove(&entry).map_err(|e| e.to_string()),
+                                )
+                            })
+                            .detach();
                     }
                 }
+                true
             }
-            Message::ConfirmCancel => self.confirm = None,
+            Message::ConfirmCancel => self.confirm.take().is_some(),
+            _ => unreachable!(),
         }
+    }
+}
+
+impl App for LocusApp {
+    type Message = Message;
+
+    fn update(&mut self, message: Message) {
+        let _ = self.apply_message(message);
+    }
+
+    fn update_changed(&mut self, message: Message) -> bool {
+        self.apply_message(message)
     }
 
     fn body(&self, cx: &Context) -> Body<Message> {
@@ -979,5 +1197,93 @@ impl App for LocusApp {
             self.current_interval(),
             |period, sender| sender.every(period, Message::Tick),
         )]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use meridian_toolkit::WindowState;
+    use meridian_toolkit::testing::AppDriver;
+    use std::cell::Cell;
+
+    struct CountingApp {
+        inner: LocusApp,
+        body_calls: Cell<usize>,
+    }
+
+    impl App for CountingApp {
+        type Message = Message;
+
+        fn update(&mut self, message: Message) {
+            self.inner.update(message);
+        }
+
+        fn update_changed(&mut self, message: Message) -> bool {
+            self.inner.update_changed(message)
+        }
+
+        fn body(&self, cx: &Context) -> Body<Message> {
+            self.body_calls.set(self.body_calls.get() + 1);
+            self.inner.body(cx)
+        }
+    }
+
+    #[test]
+    fn update_changed_skips_noop_and_suspended_rebuilds() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| CountingApp {
+            inner: LocusApp::new(sender, Settings::default()),
+            body_calls: Cell::new(0),
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.inner.process_rows.is_empty())
+        });
+
+        let baseline = driver.with(|app| app.body_calls.get());
+        driver.send(Message::Tick);
+        driver.send(Message::SelectPage(PageId::Processes));
+        driver.send(Message::ProcessTableHovered(true));
+        driver.send(Message::ProcessTableHovered(true));
+        assert_eq!(driver.with(|app| app.body_calls.get()), baseline);
+
+        driver.send(Message::ProcessTableHovered(false));
+        assert_eq!(driver.with(|app| app.body_calls.get()), baseline + 1);
+
+        let mut suspended = WindowState::default();
+        suspended.suspended = true;
+        driver.set_window_state(suspended);
+        let while_suspended = driver.with(|app| app.body_calls.get());
+        driver.send(Message::SnapshotArrived(Box::new(Snapshot {
+            system: System::default(),
+            processes: None,
+            unmeasured: false,
+        })));
+        assert_eq!(driver.with(|app| app.body_calls.get()), while_suspended);
+
+        driver.set_window_state(WindowState::default());
+        assert!(driver.with(|app| app.body_calls.get()) > while_suspended);
+    }
+
+    #[test]
+    fn app_driver_exposes_primary_views_and_preferences_modal() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new(sender, Settings::default())
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.process_rows.is_empty())
+        });
+
+        assert!(driver.shows("Processes"));
+        assert!(driver.shows("Search"));
+
+        driver.shortcut("<Control>comma");
+        assert!(driver.shows("Preferences"));
+        assert!(driver.shows("Binary Units"));
+
+        driver.send(Message::ClosePreferences);
+        assert!(!driver.shows("Binary Units"));
+
+        driver.shortcut("<Control>f");
+        assert!(driver.with(|app| app.process_search_open));
     }
 }
