@@ -108,7 +108,7 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
     }
 
     if !pinned_items.is_empty() {
-        page = page.pinned(Some(column(pinned_items).into()));
+        page = page.pinned(column(pinned_items));
     }
 
     page
@@ -279,7 +279,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
             ascending: sorted.ascending,
         })
     })
-    .selected(move |idx| selected_index == Some(idx))
+    .row_selected(move |idx| selected_index == Some(idx))
     .on_press(|idx, _| Message::ProcessRowPressed(idx))
     .on_step(selected_index, |idx, _| Message::ProcessRowStepped(idx))
     .each_row(move |idx, row_view| {
@@ -308,13 +308,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         });
     }
 
-    column![
-        View::from(tbl)
-            .expand()
-            .on_hover(Message::ProcessTableHovered)
-    ]
-    .padding(Insets::x(6.0))
-    .into()
+    tbl.expand().on_hover(Message::ProcessTableHovered).into()
 }
 
 fn name_cell(item: &ProcessRow) -> View<Message> {

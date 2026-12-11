@@ -2,8 +2,8 @@
 
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
-    Align, Font, Insets, Paint, Segment, Trace, View, WidgetLayout, WidgetLook, column, empty,
-    label, overlay, paint, path, row, style::DIM, wrap_box,
+    Align, Font, Insets, Paint, Path, Segment, Trace, View, WidgetLayout, WidgetLook, column,
+    empty, label, overlay, paint, path, row, style::DIM, wrap_box,
 };
 
 const LINE_WIDTH: f32 = 1.75;
@@ -30,7 +30,7 @@ pub fn sparkline<M: 'static>(
 ) -> View<M> {
     let height = 48.0;
     let width = 76.0;
-    let mut layers: Vec<View<M>> = Vec::new();
+    let mut layers: Vec<Path<M>> = Vec::new();
     if let Some((line, fill)) = trace_series(primary, ceiling, slots, height, SPARK_LINE_WIDTH) {
         layers.push(path(
             fill,
@@ -64,7 +64,7 @@ pub fn chart<M: 'static>(
     scale_label: String,
     legend: Vec<(String, Color)>,
 ) -> View<M> {
-    let mut layers: Vec<View<M>> = Vec::new();
+    let mut layers: Vec<Path<M>> = Vec::new();
     // Subtle 25%, 50%, 75% horizontal guide lines.
     for frac in [0.25_f32, 0.50, 0.75] {
         layers.push(path(
@@ -138,7 +138,7 @@ pub fn mini_chart<M: 'static>(
     height: f32,
     color: Color,
 ) -> View<M> {
-    let mut layers: Vec<View<M>> = Vec::new();
+    let mut layers: Vec<Path<M>> = Vec::new();
     layers.push(path(
         vec![Segment::Move(0.0, 0.5), Segment::Line(1.0, 0.5)],
         Trace::Line(1.0, Paint::Foreground(0.05)),
