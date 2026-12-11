@@ -351,7 +351,7 @@ fn process_network(details: Option<&process_details::Details>) -> View<Message> 
                 10 => gettext("Listening"),
                 6 => gettext("Time wait"),
                 8 => gettext("Close wait"),
-                _ => format!("State {}", s.state),
+                _ => format!("{} {}", gettext("State"), s.state),
             };
             column![
                 label(endpoint)

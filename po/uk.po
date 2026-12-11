@@ -4,10 +4,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: locus 0.1.0\n"
+"Project-Id-Version: locus 0.2.0\n"
 "Report-Msgid-Bugs-To: https://github.com/sachesi/locus/issues\n"
-"POT-Creation-Date: 2026-11-01 21:36+0200\n"
-"PO-Revision-Date: 2026-09-27 12:36+0300\n"
+"POT-Creation-Date: 2026-12-11 18:41+0200\n"
+"PO-Revision-Date: 2026-12-11 22:20+0200\n"
 "Last-Translator: sachesi <xsachesi@pm.me>\n"
 "Language-Team: Ukrainian\n"
 "Language: uk\n"
@@ -20,14 +20,14 @@ msgstr ""
 #: data/io.github.sachesi.locus.desktop:2
 #: data/io.github.sachesi.locus.metainfo.xml:6
 msgid "Locus"
-msgstr ""
+msgstr "Locus"
 
 #: data/io.github.sachesi.locus.desktop:3
 msgid "System Monitor"
 msgstr "Системний монітор"
 
 #: data/io.github.sachesi.locus.desktop:4
-#: data/io.github.sachesi.locus.metainfo.xml:7 src/main.rs:99
+#: data/io.github.sachesi.locus.metainfo.xml:7 src/main.rs:46
 #, no-c-format
 msgid "Watch resources and end processes"
 msgstr "Стежте за ресурсами й завершуйте процеси"
@@ -36,72 +36,15 @@ msgstr "Стежте за ресурсами й завершуйте проце�
 msgid "process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;"
 msgstr "process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процес;завдання;диспетчер;завершити;процесор;пам’ять;підкачка;мережа;диск;навантаження;"
 
-#: data/io.github.sachesi.locus.gschema.xml:7
-msgid "Seconds between readings while any page but Processes is shown"
-msgstr "Секунди між вимірами, поки відкрито будь-яку сторінку, крім «Процесів»"
-
-#: data/io.github.sachesi.locus.gschema.xml:12
-msgid "Seconds between readings while Processes is shown"
-msgstr "Секунди між вимірами, поки відкрито «Процеси»"
-
-#: data/io.github.sachesi.locus.gschema.xml:16
-msgid "Sizes in binary units"
-msgstr "Розміри у двійкових одиницях"
-
-#: data/io.github.sachesi.locus.gschema.xml:17
-msgid ""
-"When on, sizes are counted in 1024s and written as KiB, MiB and GiB; when "
-"off, in 1000s, as kB, MB and GB."
-msgstr ""
-"Якщо увімкнено, розміри рахуються по 1024 і записуються в КіБ, МіБ і ГіБ; "
-"якщо вимкнено — по 1000, у кБ, МБ і ГБ."
-
-#: data/io.github.sachesi.locus.gschema.xml:21
-msgid "List the processes of every user"
-msgstr "Показувати процеси всіх користувачів"
-
-#: data/io.github.sachesi.locus.gschema.xml:22
-msgid "When off, only the processes of the user running Locus are listed."
-msgstr ""
-"Якщо вимкнено, показуються лише процеси користувача, який запустив Locus."
-
-#: data/io.github.sachesi.locus.gschema.xml:31
-msgid "How the list of processes is arranged"
-msgstr "Як упорядковано список процесів"
-
-#: data/io.github.sachesi.locus.gschema.xml:32
-msgid ""
-"Apps lists the running apps first, each with its processes, then the other "
-"processes as trees. Tree lists every process under what started it. All "
-"lists every process on its own."
-msgstr ""
-"«Програми» показує спочатку запущені програми з їхніми процесами, потім інші "
-"процеси деревами. «Дерево» показує кожен процес під тим, що його запустило. "
-"«Усі» показує кожен процес окремо."
-
-#: data/io.github.sachesi.locus.gschema.xml:41
-msgid "How far back the graphs reach"
-msgstr "Як далеко в минуле сягають графіки"
-
-#: data/io.github.sachesi.locus.gschema.xml:45
-msgid "Window size"
-msgstr "Розмір вікна"
-
-#: data/io.github.sachesi.locus.gschema.xml:49
-msgid "Window maximized"
-msgstr "Вікно розгорнуто"
-
 #: data/io.github.sachesi.locus.metainfo.xml:9
 msgid ""
-"Locus is a system monitor for Wayland desktops, built with GTK 4 and "
-"libadwaita. It lists the running apps and processes with what each takes of "
-"the processor, the memory, the disks and the graphics card, and graphs the "
-"whole machine."
+"Locus is a system monitor for Wayland desktops. It lists the running apps "
+"and processes with what each takes of the processor, the memory, the disks "
+"and the graphics card, and graphs the whole machine."
 msgstr ""
-"Locus — системний монітор для робочих столів Wayland, створений на GTK 4 і "
-"libadwaita. Він показує запущені програми й процеси й те, скільки кожен бере "
-"від процесора, пам’яті, дисків і відеокарти, і будує графіки для всієї "
-"машини."
+"Locus — системний монітор для робочих столів Wayland. Він показує запущені "
+"програми й процеси та те, скільки кожен бере від процесора, пам’яті, дисків "
+"і відеокарти, і будує графіки для всієї машини."
 
 #: data/io.github.sachesi.locus.metainfo.xml:11
 msgid ""
@@ -184,12 +127,12 @@ msgstr ""
 
 #: data/io.github.sachesi.locus.metainfo.xml:46
 msgid "sachesi"
-msgstr ""
+msgstr "sachesi"
 
 #: data/io.github.sachesi.locus.metainfo.xml:63
 msgid ""
 "Locus is laid out anew around a sidebar. Each device now has a page of its "
-"own and a graph in the sidebar, coloured by kind, with its model and live "
+"own and a graph in the sidebar, colored by kind, with its model and live "
 "figures beside it, and graphs can reach back 1, 2 or 5 minutes. A new "
 "Services page starts, stops and restarts services and shows their logs, and "
 "a new Startup page chooses which apps start with the session and breaks down "
@@ -197,7 +140,18 @@ msgid ""
 "arranged as apps, a tree or a flat list, and has a pane with the threads, "
 "open files, connections and priority of what is selected. Every page fits a "
 "window 360 pixels wide, with the sidebar sliding over the page."
-msgstr "Locus перебудовано навколо бічної панелі. Тепер кожен пристрій має власну сторінку й графік на бічній панелі, забарвлений за типом пристрою, з моделлю та поточними показниками поруч, а графіки можуть охоплювати 1, 2 або 5 хвилин. Нова сторінка «Служби» запускає, зупиняє й перезапускає служби та показує їхні журнали, а нова сторінка «Автозапуск» дає змогу вибрати програми, що запускаються разом із сеансом, і показує, з чого складалося останнє завантаження. «Процеси» підсвічують значення за споживанням, можуть бути впорядковані як програми, дерево або плаский список і мають панель із потоками, відкритими файлами, з’єднаннями та пріоритетом вибраного. Кожна сторінка вміщується у вікні завширшки 360 пікселів, а бічна панель висувається поверх сторінки."
+msgstr ""
+"Locus перебудовано навколо бічної панелі. Тепер кожен пристрій має власну "
+"сторінку й графік на бічній панелі, забарвлений за типом пристрою, з моделлю "
+"та поточними показниками поруч, а графіки можуть охоплювати 1, 2 або 5 "
+"хвилин. Нова сторінка «Служби» запускає, зупиняє й перезапускає служби та "
+"показує їхні журнали, а нова сторінка «Автозапуск» дає змогу вибрати "
+"програми, що запускаються разом із сеансом, і показує, з чого складалося "
+"останнє завантаження. «Процеси» підсвічують значення за споживанням, можуть "
+"бути впорядковані як програми, дерево або плаский список і мають панель із "
+"потоками, відкритими файлами, з’єднаннями та пріоритетом вибраного. Кожна "
+"сторінка вміщується у вікні завширшки 360 пікселів, а бічна панель "
+"висувається поверх сторінки."
 
 #: data/io.github.sachesi.locus.metainfo.xml:68
 msgid ""
@@ -234,163 +188,223 @@ msgstr ""
 "пам’яті та підкачки, мережі, дисків і відеокарт; вільне місце на кожному "
 "підключеному диску."
 
-#: src/back_button.rs:24 ui/shortcuts_dialog.ui:15
+#: src/app.rs:328
 #, no-c-format
-msgid "Back"
-msgstr "Назад"
+msgid "Cannot signal {name}: permission denied"
+msgstr "Не вдалося надіслати сигнал «{name}»: відмовлено в доступі"
 
-#. Translators: one core of the processor; {number} counts from 1.
-#: src/cpu_page.rs:158
+#: src/app.rs:330
 #, no-c-format
-msgid "CPU {number}"
-msgstr "ЦП {number}"
+msgid "{name} is no longer running"
+msgstr "«{name}» уже не працює"
 
-#: src/details_pane.rs:137 src/services_page.rs:555 ui/details_pane.ui:17
-#: ui/services_page.ui:29
+#: src/app.rs:333
 #, no-c-format
-msgid "Details"
-msgstr "Подробиці"
+msgid "Killed {name}"
+msgstr "Примусово завершено «{name}»"
 
-#: src/details_pane.rs:253
+#: src/app.rs:334
 #, no-c-format
-msgid "Could not change the priority: {reason}"
-msgstr "Не вдалося змінити пріоритет: {reason}"
+msgid "Ended {name}"
+msgstr "Завершено «{name}»"
 
-#: src/details_pane.rs:263
+#: src/app.rs:335
 #, no-c-format
-msgid "Could not run it in the background: {reason}"
-msgstr "Не вдалося перевести у фон: {reason}"
+msgid "Stopped {name}"
+msgstr "Зупинено «{name}»"
 
-#: src/details_pane.rs:265
+#: src/app.rs:336
 #, no-c-format
-msgid "Could not bring it back from the background: {reason}"
-msgstr "Не вдалося повернути з фону: {reason}"
+msgid "Continued {name}"
+msgstr "Продовжено «{name}»"
 
-#: src/details_pane.rs:293
+#: src/app.rs:337
 #, no-c-format
-msgid "administrator rights are needed"
-msgstr "потрібні права адміністратора"
+msgid "Signaled {name}"
+msgstr "Надіслано сигнал «{name}»"
 
-#: src/details_pane.rs:320
+#: src/app.rs:346 src/main.rs:54
 #, no-c-format
-msgid "Only its owner may look at this"
-msgstr "Переглядати це може лише власник"
+msgid "Search Processes or Services"
+msgstr "Пошук процесів або служб"
 
-#: src/details_pane.rs:321
+#: src/app.rs:348
 #, no-c-format
-msgid "None"
-msgstr "Немає"
+msgid "Search Processes"
+msgstr "Пошук процесів"
 
-#. Translators: a thread of a process; {id} is its number.
-#: src/details_pane.rs:385
+#: src/app.rs:351 src/main.rs:50
 #, no-c-format
-msgid "Thread {id}"
-msgstr "Потік {id}"
+msgid "Navigation"
+msgstr "Навігація"
 
-#: src/details_pane.rs:401
+#: src/app.rs:353 src/main.rs:52
 #, no-c-format
-msgid "Read"
-msgstr "Читання"
+msgid "Switch Pages"
+msgstr "Перемикання сторінок"
 
-#: src/details_pane.rs:402
+#: src/app.rs:355 src/app.rs:1169 src/main.rs:57 src/ui/preferences.rs:89
 #, no-c-format
-msgid "Write"
-msgstr "Запис"
+msgid "Preferences"
+msgstr "Налаштування"
 
-#: src/details_pane.rs:403
+#: src/app.rs:400
 #, no-c-format
-msgid "Read and Write"
-msgstr "Читання й запис"
+msgid "Kill Process?"
+msgstr "Примусово завершити процес?"
 
-#: src/details_pane.rs:412
+#: src/app.rs:401
 #, no-c-format
-msgid "Listening"
-msgstr "Очікує з’єднань"
+msgid "Forcefully killing {name} may lose unsaved work."
+msgstr ""
+"Примусове завершення «{name}» може призвести до втрати незбережених даних."
 
-#: src/details_pane.rs:413 src/window.rs:692
+#: src/app.rs:403 src/ui/details.rs:109
 #, no-c-format
-msgid "Connected"
-msgstr "Під’єднано"
+msgid "Kill"
+msgstr "Убити"
 
-#: src/details_pane.rs:414 src/details_pane.rs:415
+#: src/app.rs:407
 #, no-c-format
-msgid "Open"
-msgstr "Відкрито"
+msgid "End Process?"
+msgstr "Завершити процес?"
+
+#: src/app.rs:408
+#, no-c-format
+msgid "Send a termination signal to {name}?"
+msgstr "Надіслати сигнал завершення процесу «{name}»?"
+
+#: src/app.rs:409 src/ui/details.rs:99
+#, no-c-format
+msgid "End"
+msgstr "Завершити"
+
+#: src/app.rs:414 src/app.rs:423
+#, no-c-format
+msgid "Cancel"
+msgstr "Скасувати"
+
+#: src/app.rs:418
+#, no-c-format
+msgid "Remove Startup App?"
+msgstr "Прибрати програму з автозапуску?"
+
+#: src/app.rs:420
+#, no-c-format
+msgid "{name} will no longer start automatically with your session."
+msgstr "«{name}» більше не запускатиметься автоматично разом із сеансом."
+
+#: src/app.rs:425 src/ui/startup.rs:121
+#, no-c-format
+msgid "Remove"
+msgstr "Прибрати"
+
+#: src/app.rs:666
+#, no-c-format
+msgid "Priority updated"
+msgstr "Пріоритет оновлено"
+
+#: src/app.rs:669
+#, no-c-format
+msgid "Permission denied changing priority"
+msgstr "Відмовлено в доступі для зміни пріоритету"
+
+#: src/app.rs:682
+#, no-c-format
+msgid "Scheduling policy updated"
+msgstr "Політику планування оновлено"
+
+#: src/app.rs:685
+#, no-c-format
+msgid "Permission denied changing scheduling policy"
+msgstr "Відмовлено в доступі для зміни політики планування"
+
+#: src/app.rs:827
+#, no-c-format
+msgid "Updated service"
+msgstr "Службу оновлено"
+
+#: src/app.rs:847
+#, no-c-format
+msgid "No log entries found."
+msgstr "Записів журналу не знайдено."
 
 #. Translators: a share of something, such as "12.3%".
-#: src/format.rs:20
+#: src/format.rs:19
 #, no-c-format
 msgid "{value}%"
 msgstr "{value} %"
 
-#. Translators: two short values side by side, such as "55%, 17.3 GiB".
-#: src/format.rs:37
+#: src/format.rs:50
 #, no-c-format
-msgid "{first}, {second}"
-msgstr "{first}, {second}"
+msgid "{n} byte"
+msgid_plural "{n} bytes"
+msgstr[0] "{n} байт"
+msgstr[1] "{n} байти"
+msgstr[2] "{n} байтів"
 
 #. Translators: a transfer rate, such as "1.5 MB/s".
-#: src/format.rs:66
+#: src/format.rs:72
 #, no-c-format
 msgid "{size}/s"
 msgstr "{size}/с"
 
 #. Translators: memory in use out of what there is, such as "5.2 GB of 16.0 GB".
-#: src/format.rs:71
+#: src/format.rs:77
 #, no-c-format
 msgid "{used} of {total}"
 msgstr "{used} з {total}"
 
 #. Translators: room left on a disk, such as "120 GB free of 500 GB".
-#: src/format.rs:78
+#: src/format.rs:84
 #, no-c-format
 msgid "{available} free of {total}"
 msgstr "вільно {available} з {total}"
 
 #. Translators: a temperature in degrees Celsius, such as "45 °C".
-#: src/format.rs:85
+#: src/format.rs:91
 #, no-c-format
 msgid "{value} °C"
 msgstr "{value} °C"
 
 #. Translators: a clock speed, such as "3.84 GHz".
-#: src/format.rs:92
+#: src/format.rs:98
 #, no-c-format
 msgid "{value} GHz"
 msgstr "{value} ГГц"
 
 #. Translators: a clock speed, such as "800 MHz".
-#: src/format.rs:95
+#: src/format.rs:101
 #, no-c-format
 msgid "{value} MHz"
 msgstr "{value} МГц"
 
 #. Translators: power drawn, such as "118 W".
-#: src/format.rs:103
+#: src/format.rs:109
 #, no-c-format
 msgid "{value} W"
 msgstr "{value} Вт"
 
 #. Translators: how fast a fan turns, such as "1240 RPM".
-#: src/format.rs:108
+#: src/format.rs:114
 #, no-c-format
 msgid "{value} RPM"
 msgstr "{value} об/хв"
 
 #. Translators: a short time, such as "0.4 ms".
-#: src/format.rs:113
+#: src/format.rs:119
 #, no-c-format
 msgid "{value} ms"
 msgstr "{value} мс"
 
 #. Translators: a time in seconds, such as "1.4 s".
-#: src/format.rs:118
+#: src/format.rs:124
 #, no-c-format
 msgid "{value} s"
 msgstr "{value} с"
 
 #. Translators: time since the machine started, such as "2 days 3:14:07".
-#: src/format.rs:132
+#: src/format.rs:138
 #, no-c-format
 msgid "{days} day {time}"
 msgid_plural "{days} days {time}"
@@ -398,1140 +412,1469 @@ msgstr[0] "{days} день {time}"
 msgstr[1] "{days} дні {time}"
 msgstr[2] "{days} днів {time}"
 
-#: src/gpu_page.rs:124
-#, no-c-format
-msgid "The card is asleep, and is left so: reading it would wake it"
-msgstr "Відеокарта спить, і її не чіпають: читання розбудило б її"
-
-#: src/gpu_page.rs:127
-#, no-c-format
-msgid "The driver does not report usage"
-msgstr "Драйвер не повідомляє про навантаження"
-
-#: src/gpu_page.rs:186
-#, no-c-format
-msgid "Graphics"
-msgstr "Графіка"
-
-#: src/gpu_page.rs:187
-#, no-c-format
-msgid "Compute"
-msgstr "Обчислення"
-
-#: src/gpu_page.rs:188
-#, no-c-format
-msgid "Video Decode"
-msgstr "Декодування відео"
-
-#: src/gpu_page.rs:189
-#, no-c-format
-msgid "Video Encode"
-msgstr "Кодування відео"
-
-#: src/gpu_page.rs:190
-#, no-c-format
-msgid "Copy"
-msgstr "Копіювання"
-
-#: src/graph.rs:335
-#, no-c-format
-msgid "Last 2 Minutes"
-msgstr "Останні 2 хвилини"
-
-#: src/graph.rs:336
-#, no-c-format
-msgid "Last 5 Minutes"
-msgstr "Останні 5 хвилин"
-
-#: src/graph.rs:337
-#, no-c-format
-msgid "Last 60 Seconds"
-msgstr "Останні 60 секунд"
-
-#: src/main.rs:100
+#: src/main.rs:30
 #, no-c-format
 msgid "translator-credits"
 msgstr "sachesi"
 
-#. Translators: how far swap is compressed, such as "3.1 to 1".
-#: src/memory_page.rs:125
+#: src/state.rs:452
 #, no-c-format
-msgid "{ratio} to 1"
-msgstr "{ratio} до 1"
+msgid "{n} process"
+msgid_plural "{n} processes"
+msgstr[0] "{n} процес"
+msgstr[1] "{n} процеси"
+msgstr[2] "{n} процесів"
 
-#. Translators: the speed of a network connection, such as "2.5 Gbit/s".
-#: src/network_page.rs:114
+#: src/ui/details.rs:43
 #, no-c-format
-msgid "{value} Gbit/s"
-msgstr "{value} Гбіт/с"
+msgid "No Process Selected"
+msgstr "Процес не вибрано"
 
-#. Translators: the speed of a network connection, such as "100 Mbit/s".
-#: src/network_page.rs:118
+#: src/ui/details.rs:45
 #, no-c-format
-msgid "{value} Mbit/s"
-msgstr "{value} Мбіт/с"
+msgid "Select a process to inspect its activity, threads, and files"
+msgstr "Виберіть процес, щоб переглянути його активність, потоки й файли"
 
-#: src/preferences_dialog.rs:56
+#: src/ui/details.rs:59
 #, no-c-format
-msgid "Every Second"
-msgstr "Щосекунди"
+msgid "Overview"
+msgstr "Огляд"
 
-#: src/preferences_dialog.rs:57
+#: src/ui/details.rs:60 src/ui/details.rs:202 src/ui/performance.rs:125
 #, no-c-format
-msgid "Every 2 Seconds"
-msgstr "Кожні 2 секунди"
+msgid "Threads"
+msgstr "Потоки"
 
-#: src/preferences_dialog.rs:58
+#: src/ui/details.rs:61
 #, no-c-format
-msgid "Every 5 Seconds"
-msgstr "Кожні 5 секунд"
+msgid "Files"
+msgstr "Файли"
 
-#: src/preferences_dialog.rs:59
+#: src/ui/details.rs:62 src/ui/performance.rs:540 src/ui/sidebar.rs:136
 #, no-c-format
-msgid "Every 10 Seconds"
-msgstr "Кожні 10 секунд"
+msgid "Network"
+msgstr "Мережа"
 
-#: src/processes_page.rs:259
+#: src/ui/details.rs:79 src/ui/processes.rs:352
 #, no-c-format
-msgid "Try a different search"
-msgstr "Спробуйте змінити запит"
+msgid "Continue"
+msgstr "Продовжити"
 
-#: src/processes_page.rs:262
+#: src/ui/details.rs:89 src/ui/details.rs:408 src/ui/processes.rs:361
+#: src/ui/services.rs:335
 #, no-c-format
-msgid ""
-"Only your own processes are searched. Turn on “Show All Processes” in the "
-"main menu to search every one."
-msgstr ""
-"Пошук іде лише серед ваших процесів. Увімкніть «Показувати всі процеси» в "
-"головному меню, щоб шукати серед усіх."
+msgid "Stop"
+msgstr "Зупинити"
 
-#: src/processes_page.rs:331 src/processes_page.rs:406
-#, no-c-format
-msgid "Background Processes"
-msgstr "Фонові процеси"
-
-#: src/processes_page.rs:333 src/window.rs:311 ui/cpu_page.ui:171
-#: ui/preferences_dialog.ui:18 ui/processes_page.ui:102
-#: ui/shortcuts_dialog.ui:21 ui/shortcuts_dialog.ui:77
-#, no-c-format
-msgid "Processes"
-msgstr "Процеси"
-
-#: src/processes_page.rs:405 ui/processes_page.ui:83 ui/processes_page.ui:139
-#: ui/startup_page.ui:47
-#, no-c-format
-msgid "Apps"
-msgstr "Програми"
-
-#: src/processes_page.rs:545
-#, no-c-format
-msgid "Disk use of other users' processes is not shown"
-msgstr "Використання диска процесами інших користувачів не показується"
-
-#: src/processes_page.rs:578
-#, no-c-format
-msgid "GPU use of other users' processes is not shown"
-msgstr "Використання ГП процесами інших користувачів не показується"
-
-#: src/processes_page.rs:830
-#, no-c-format
-msgid "{count} Process"
-msgid_plural "{count} Processes"
-msgstr[0] "{count} процес"
-msgstr[1] "{count} процеси"
-msgstr[2] "{count} процесів"
-
-#. Translators: {pid} is the ID of a process, a number.
-#: src/processes_page.rs:834
-#, no-c-format
-msgid "Process {pid}"
-msgstr "Процес {pid}"
-
-#: src/processes_page.rs:922
-#, no-c-format
-msgid "{count} Running App"
-msgid_plural "{count} Running Apps"
-msgstr[0] "{count} запущена програма"
-msgstr[1] "{count} запущені програми"
-msgstr[2] "{count} запущених програм"
-
-#: src/processes_page.rs:925
-#, no-c-format
-msgid "{count} Running Process"
-msgid_plural "{count} Running Processes"
-msgstr[0] "{count} запущений процес"
-msgstr[1] "{count} запущені процеси"
-msgstr[2] "{count} запущених процесів"
-
-#: src/processes_page.rs:961 src/window.rs:326 ui/cpu_page.ui:25
-#: ui/details_pane.ui:107 ui/processes_page.ui:162 ui/processes_page.ui:237
-#: ui/services_page.ui:294 ui/shortcuts_dialog.ui:39
+#: src/ui/details.rs:167 src/ui/performance.rs:161 src/ui/processes.rs:169
+#: src/ui/processes.rs:174 src/ui/sidebar.rs:58
 #, no-c-format
 msgid "CPU"
 msgstr "ЦП"
 
-#: src/processes_page.rs:966 src/window.rs:327 ui/details_pane.ui:146
-#: ui/memory_page.ui:25 ui/memory_page.ui:99 ui/processes_page.ui:168
-#: ui/processes_page.ui:243 ui/resources_page.ui:107 ui/resources_page.ui:152
-#: ui/services_page.ui:300 ui/shortcuts_dialog.ui:45
+#: src/ui/details.rs:176 src/ui/details.rs:466 src/ui/performance.rs:186
+#: src/ui/performance.rs:286 src/ui/performance.rs:614 src/ui/processes.rs:175
+#: src/ui/processes.rs:180 src/ui/services.rs:206 src/ui/sidebar.rs:73
 #, no-c-format
 msgid "Memory"
 msgstr "Пам’ять"
 
-#: src/processes_page.rs:971 ui/processes_page.ui:249
+#: src/ui/details.rs:190 src/ui/processes.rs:196
 #, no-c-format
-msgid "Disk"
-msgstr "Диск"
+msgid "PID"
+msgstr "PID"
 
-#: src/processes_page.rs:974 src/window.rs:702 ui/processes_page.ui:174
-#: ui/processes_page.ui:255
+#: src/ui/details.rs:193 src/ui/performance.rs:120 src/ui/processes.rs:62
+#: src/ui/sidebar.rs:28
 #, no-c-format
-msgid "GPU"
-msgstr "ГП"
+msgid "Processes"
+msgstr "Процеси"
 
-#: src/processes_page.rs:1158 src/service.rs:96
+#: src/ui/details.rs:198 src/ui/services.rs:132 src/ui/services.rs:147
 #, no-c-format
-msgid "Stopped"
-msgstr "Зупинено"
+msgid "User"
+msgstr "Користувач"
 
-#: src/processes_page.rs:1454
-#, no-c-format
-msgid "Kill “{name}”?"
-msgstr "Примусово завершити «{name}»?"
-
-#: src/processes_page.rs:1457
-#, no-c-format
-msgid ""
-"Its {count} process ends at once, without a chance to save its work or clean "
-"up."
-msgid_plural ""
-"Its {count} processes end at once, without a chance to save their work or "
-"clean up."
-msgstr[0] ""
-"Її {count} процес завершиться одразу, без змоги зберегти роботу чи прибрати "
-"за собою."
-msgstr[1] ""
-"Її {count} процеси завершаться одразу, без змоги зберегти роботу чи прибрати "
-"за собою."
-msgstr[2] ""
-"Її {count} процесів завершаться одразу, без змоги зберегти роботу чи "
-"прибрати за собою."
-
-#. Translators: {pid} is the ID of the process, a number.
-#: src/processes_page.rs:1464
-#, no-c-format
-msgid ""
-"Process {pid} ends at once, without a chance to save its work or clean up."
-msgstr ""
-"Процес {pid} завершиться одразу, без змоги зберегти роботу чи прибрати за "
-"собою."
-
-#: src/processes_page.rs:1468
-#, no-c-format
-msgid "_Kill App"
-msgstr "Завершити програму _примусово"
-
-#: src/processes_page.rs:1470
-#, no-c-format
-msgid "_Kill Process"
-msgstr "Завершити _примусово"
-
-#: src/processes_page.rs:1474
-#, no-c-format
-msgid "End “{name}”?"
-msgstr "Завершити «{name}»?"
-
-#: src/processes_page.rs:1477
-#, no-c-format
-msgid ""
-"Its {count} process is asked to quit. Work it has not saved may be lost."
-msgid_plural ""
-"Its {count} processes are asked to quit. Work they have not saved may be "
-"lost."
-msgstr[0] ""
-"Її {count} процесу буде запропоновано завершитися. Незбережену роботу може "
-"бути втрачено."
-msgstr[1] ""
-"Її {count} процесам буде запропоновано завершитися. Незбережену роботу може "
-"бути втрачено."
-msgstr[2] ""
-"Її {count} процесам буде запропоновано завершитися. Незбережену роботу може "
-"бути втрачено."
-
-#. Translators: {pid} is the ID of the process, a number.
-#: src/processes_page.rs:1483
-#, no-c-format
-msgid "Process {pid} is asked to quit. Work it has not saved may be lost."
-msgstr ""
-"Процесу {pid} буде запропоновано завершитися. Незбережену роботу може бути "
-"втрачено."
-
-#: src/processes_page.rs:1486
-#, no-c-format
-msgid "_End App"
-msgstr "_Завершити програму"
-
-#: src/processes_page.rs:1488
-#, no-c-format
-msgid "_End Process"
-msgstr "_Завершити процес"
-
-#: src/processes_page.rs:1500 src/services_page.rs:686 src/startup_page.rs:296
-#, no-c-format
-msgid "_Cancel"
-msgstr "_Скасувати"
-
-#: src/processes_page.rs:1560
-#, no-c-format
-msgid "“{name}” has already exited"
-msgstr "«{name}» вже завершився"
-
-#. Translators: {reason} is "it belongs to another user", or an error
-#. message of the system; so too in the three messages after this one.
-#: src/processes_page.rs:1566
-#, no-c-format
-msgid "Could not end “{name}”: {reason}"
-msgstr "Не вдалося завершити «{name}»: {reason}"
-
-#: src/processes_page.rs:1568
-#, no-c-format
-msgid "Could not kill “{name}”: {reason}"
-msgstr "Не вдалося примусово завершити «{name}»: {reason}"
-
-#: src/processes_page.rs:1569 src/services_page.rs:734
-#, no-c-format
-msgid "Could not stop “{name}”: {reason}"
-msgstr "Не вдалося зупинити «{name}»: {reason}"
-
-#: src/processes_page.rs:1570
-#, no-c-format
-msgid "Could not continue “{name}”: {reason}"
-msgstr "Не вдалося продовжити «{name}»: {reason}"
-
-#: src/processes_page.rs:1573
-#, no-c-format
-msgid "it belongs to another user"
-msgstr "процес належить іншому користувачеві"
-
-#: src/range_switch.rs:32
-#, no-c-format
-msgid "How Far Back the Graphs Reach"
-msgstr "Глибина графіків"
-
-#: src/range_switch.rs:34
-#, no-c-format
-msgid "1 min"
-msgstr "1 хв"
-
-#: src/range_switch.rs:35
-#, no-c-format
-msgid "2 min"
-msgstr "2 хв"
-
-#: src/range_switch.rs:36
-#, no-c-format
-msgid "5 min"
-msgstr "5 хв"
-
-#: src/service.rs:91
-#, no-c-format
-msgid "Failed"
-msgstr "Збій"
-
-#: src/service.rs:92
-#, no-c-format
-msgid "Finished"
-msgstr "Завершена"
-
-#: src/service.rs:93
+#: src/ui/details.rs:207 src/ui/services.rs:87
 #, no-c-format
 msgid "Running"
 msgstr "Працює"
 
-#: src/service.rs:94
+#: src/ui/details.rs:209
 #, no-c-format
-msgid "Starting"
-msgstr "Запускається"
+msgid "Nice"
+msgstr "Рівень пріоритету"
 
-#: src/service.rs:95
+#: src/ui/details.rs:211 src/ui/details.rs:448
 #, no-c-format
-msgid "Stopping"
-msgstr "Зупиняється"
+msgid "Unit"
+msgstr "Юніт"
 
-#: src/service.rs:102
+#: src/ui/details.rs:227
 #, no-c-format
-msgid "Enabled"
-msgstr "Увімкнена"
+msgid "Command"
+msgstr "Команда"
 
-#: src/service.rs:103
+#: src/ui/details.rs:234
 #, no-c-format
-msgid "Disabled"
-msgstr "Вимкнена"
+msgid "High"
+msgstr "Високий"
 
-#: src/service.rs:104
+#: src/ui/details.rs:240
 #, no-c-format
-msgid "Automatic"
-msgstr "Автоматично"
+msgid "Normal"
+msgstr "Звичайний"
 
-#: src/service.rs:105
+#: src/ui/details.rs:246
 #, no-c-format
-msgid "Masked"
-msgstr "Замаскована"
+msgid "Low"
+msgstr "Низький"
 
-#: src/services_page.rs:337
+#: src/ui/details.rs:253
 #, no-c-format
-msgid "{count} Service"
-msgid_plural "{count} Services"
-msgstr[0] "{count} служба"
-msgstr[1] "{count} служби"
-msgstr[2] "{count} служб"
+msgid "Foreground"
+msgstr "Основний"
 
-#: src/services_page.rs:339
+#: src/ui/details.rs:255
 #, no-c-format
-msgid "{count} Running"
-msgid_plural "{count} Running"
-msgstr[0] "{count} працює"
-msgstr[1] "{count} працюють"
-msgstr[2] "{count} працюють"
+msgid "Background"
+msgstr "Фоновий"
 
-#: src/services_page.rs:371
+#: src/ui/details.rs:264
 #, no-c-format
-msgid "{count} service has failed"
-msgid_plural "{count} services have failed"
-msgstr[0] "Збій {count} служби"
-msgstr[1] "Збій {count} служб"
-msgstr[2] "Збій {count} служб"
+msgid "Priority"
+msgstr "Пріоритет"
 
-#: src/services_page.rs:378
+#: src/ui/details.rs:275
 #, no-c-format
-msgid "Show All"
-msgstr "Показати всі"
+msgid "Loading Threads…"
+msgstr "Завантаження потоків…"
 
-#: src/services_page.rs:380 ui/services_page.ui:240
+#: src/ui/details.rs:278
 #, no-c-format
-msgid "Show"
-msgstr "Показати"
+msgid "No Threads"
+msgstr "Немає потоків"
 
-#: src/services_page.rs:613
+#: src/ui/details.rs:295
 #, no-c-format
-msgid "No entries that can be read"
-msgstr "Немає записів, доступних для читання"
+msgid "Loading Open Files…"
+msgstr "Завантаження відкритих файлів…"
 
-#: src/services_page.rs:679
+#: src/ui/details.rs:298 src/ui/details.rs:337
 #, no-c-format
-msgid "Stop “{name}”?"
-msgstr "Зупинити «{name}»?"
+msgid "Permission Denied"
+msgstr "Відмовлено в доступі"
 
-#: src/services_page.rs:679
+#: src/ui/details.rs:299
 #, no-c-format
-msgid "_Stop Service"
-msgstr "_Зупинити службу"
+msgid "Cannot inspect open files for this process"
+msgstr "Не вдалося переглянути відкриті файли цього процесу"
 
-#: src/services_page.rs:680
+#: src/ui/details.rs:303
 #, no-c-format
-msgid "Restart “{name}”?"
-msgstr "Перезапустити «{name}»?"
+msgid "No Open Files"
+msgstr "Немає відкритих файлів"
 
-#: src/services_page.rs:680
+#: src/ui/details.rs:334
 #, no-c-format
-msgid "_Restart Service"
-msgstr "_Перезапустити службу"
+msgid "Loading Connections…"
+msgstr "Завантаження з’єднань…"
 
-#: src/services_page.rs:684
+#: src/ui/details.rs:338
 #, no-c-format
-msgid "What relies on this service may stop working."
-msgstr "Те, що залежить від цієї служби, може перестати працювати."
+msgid "Cannot inspect network sockets for this process"
+msgstr "Не вдалося переглянути мережеві сокети цього процесу"
 
-#: src/services_page.rs:733
+#: src/ui/details.rs:342
 #, no-c-format
-msgid "Could not start “{name}”: {reason}"
-msgstr "Не вдалося запустити «{name}»: {reason}"
+msgid "No Open Sockets"
+msgstr "Немає відкритих сокетів"
 
-#: src/services_page.rs:735
+#: src/ui/details.rs:350
 #, no-c-format
-msgid "Could not restart “{name}”: {reason}"
-msgstr "Не вдалося перезапустити «{name}»: {reason}"
+msgid "Established"
+msgstr "Встановлено"
 
-#: src/services_page.rs:737
+#: src/ui/details.rs:351
 #, no-c-format
-msgid "Could not change when “{name}” starts: {reason}"
-msgstr "Не вдалося змінити запуск «{name}»: {reason}"
+msgid "Listening"
+msgstr "Очікує з’єднань"
 
-#: src/services_page.rs:765
+#: src/ui/details.rs:352
 #, no-c-format
-msgid "permission was not given"
-msgstr "дозвіл не отримано"
+msgid "Time wait"
+msgstr "Очікування тайм-ауту"
 
-#: src/startup_page.rs:205
+#: src/ui/details.rs:353
 #, no-c-format
-msgid "Your Autostart Folder"
-msgstr "Ваша тека автозапуску"
+msgid "Close wait"
+msgstr "Очікування закриття"
 
-#: src/startup_page.rs:207 ui/services_page.ui:171 ui/services_page.ui:208
-#: ui/startup_page.ui:163
+#: src/ui/details.rs:354 src/ui/details.rs:449 src/ui/services.rs:197
 #, no-c-format
-msgid "System"
-msgstr "Система"
+msgid "State"
+msgstr "Стан"
 
-#: src/startup_page.rs:210
+#: src/ui/details.rs:377
 #, no-c-format
-msgid "Not Measured"
-msgstr "Не виміряно"
+msgid "No Service Selected"
+msgstr "Службу не вибрано"
 
-#: src/startup_page.rs:226
+#: src/ui/details.rs:378
 #, no-c-format
-msgid "Remove From Startup"
-msgstr "Прибрати з автозапуску"
+msgid "Select a service to view its status and logs"
+msgstr "Виберіть службу, щоб переглянути її стан і журнали"
 
-#: src/startup_page.rs:243
+#: src/ui/details.rs:399 src/ui/services.rs:330
 #, no-c-format
-msgid "Start “{name}” at Login"
-msgstr "Запускати «{name}» під час входу"
+msgid "Restart"
+msgstr "Перезапустити"
 
-#: src/startup_page.rs:277
+#: src/ui/details.rs:419 src/ui/services.rs:342
 #, no-c-format
-msgid "Could not change when “{name}” starts"
-msgstr "Не вдалося змінити запуск «{name}»"
+msgid "Start"
+msgstr "Запустити"
 
-#: src/startup_page.rs:290
+#: src/ui/details.rs:431
 #, no-c-format
-msgid "Remove “{name}” From Startup?"
-msgstr "Прибрати «{name}» з автозапуску?"
+msgid "Disable"
+msgstr "Вимкнути"
 
-#: src/startup_page.rs:292
+#: src/ui/details.rs:433
 #, no-c-format
-msgid ""
-"It will no longer start with your session. The app itself stays installed."
-msgstr ""
-"Вона більше не запускатиметься разом із сеансом. Сама програма залишиться "
-"встановленою."
+msgid "Enable"
+msgstr "Увімкнути"
 
-#: src/startup_page.rs:297
-#, no-c-format
-msgid "_Remove"
-msgstr "_Прибрати"
-
-#: src/startup_page.rs:319
-#, no-c-format
-msgid "Could not remove “{name}”"
-msgstr "Не вдалося прибрати «{name}»"
-
-#: src/startup_page.rs:339
-#, no-c-format
-msgid "Search apps"
-msgstr "Пошук програм"
-
-#: src/startup_page.rs:368
-#, no-c-format
-msgid "Add App"
-msgstr "Додати програму"
-
-#: src/startup_page.rs:413
-#, no-c-format
-msgid "Could not add “{name}”"
-msgstr "Не вдалося додати «{name}»"
-
-#: src/top_list.rs:37
-#, no-c-format
-msgid "What uses the most"
-msgstr "Що споживає найбільше"
-
-#: src/window.rs:317 ui/services_page.ui:184 ui/shortcuts_dialog.ui:27
-#, no-c-format
-msgid "Services"
-msgstr "Служби"
-
-#: src/window.rs:323 ui/shortcuts_dialog.ui:33 ui/startup_page.ui:19
+#: src/ui/details.rs:451 src/ui/services.rs:201 src/ui/sidebar.rs:42
+#: src/ui/startup.rs:161
 #, no-c-format
 msgid "Startup"
 msgstr "Автозапуск"
 
-#: src/window.rs:335
+#: src/ui/details.rs:463
 #, no-c-format
-msgid "Performance"
-msgstr "Продуктивність"
+msgid "Main PID"
+msgstr "Головний PID"
 
-#. Translators: one of the disks; {number} counts from 1, {name} is the kernels name for it.
-#: src/window.rs:661
+#: src/ui/details.rs:470
 #, no-c-format
-msgid "Disk {number} ({name})"
-msgstr "Диск {number} ({name})"
+msgid "Start Time"
+msgstr "Час запуску"
 
-#: src/window.rs:668
+#: src/ui/details.rs:477
+#, no-c-format
+msgid "Unit File"
+msgstr "Файл юніта"
+
+#: src/ui/details.rs:485
+#, no-c-format
+msgid "No recent log entries"
+msgstr "Немає нещодавніх записів журналу"
+
+#: src/ui/details.rs:494 src/ui/services.rs:364
+#, no-c-format
+msgid "View Full Log…"
+msgstr "Повний журнал…"
+
+#: src/ui/details.rs:516
+#, no-c-format
+msgid "Recent Log"
+msgstr "Нещодавній журнал"
+
+#: src/ui/details.rs:527
+#, no-c-format
+msgid "Find in log…"
+msgstr "Пошук у журналі…"
+
+#: src/ui/details.rs:530
+#, no-c-format
+msgid "Copy Log"
+msgstr "Копіювати журнал"
+
+#: src/ui/details.rs:531
+#, no-c-format
+msgid "Log copied"
+msgstr "Журнал скопійовано"
+
+#: src/ui/details.rs:550
+#, no-c-format
+msgid "Log"
+msgstr "Журнал"
+
+#: src/ui/performance.rs:41
+#, no-c-format
+msgid "{n} core"
+msgid_plural "{n} cores"
+msgstr[0] "{n} ядро"
+msgstr[1] "{n} ядра"
+msgstr[2] "{n} ядер"
+
+#: src/ui/performance.rs:57 src/ui/performance.rs:97 src/ui/performance.rs:601
+#, no-c-format
+msgid "Utilization"
+msgstr "Навантаження"
+
+#: src/ui/performance.rs:79
+#, no-c-format
+msgid "Core"
+msgstr "Ядро"
+
+#: src/ui/performance.rs:92
+#, no-c-format
+msgid "Logical Processors"
+msgstr "Логічні процесори"
+
+#: src/ui/performance.rs:103
+#, no-c-format
+msgid "Speed"
+msgstr "Частота"
+
+#: src/ui/performance.rs:107 src/ui/performance.rs:386
+#: src/ui/performance.rs:651
+#, no-c-format
+msgid "Temperature"
+msgstr "Температура"
+
+#: src/ui/performance.rs:114
+#, no-c-format
+msgid "Load Average"
+msgstr "Середнє навантаження"
+
+#: src/ui/performance.rs:129
+#, no-c-format
+msgid "Wait Pressure"
+msgstr "Тиск очікування"
+
+#: src/ui/performance.rs:135
+#, no-c-format
+msgid "Uptime"
+msgstr "Час роботи"
+
+#: src/ui/performance.rs:141 src/ui/performance.rs:266
+#: src/ui/performance.rs:404 src/ui/performance.rs:546
+#: src/ui/performance.rs:670 src/ui/processes.rs:347 src/ui/services.rs:325
+#, no-c-format
+msgid "Details"
+msgstr "Подробиці"
+
+#: src/ui/performance.rs:154 src/ui/performance.rs:279
+#: src/ui/performance.rs:683
+#, no-c-format
+msgid "Top Processes"
+msgstr "Найактивніші процеси"
+
+#: src/ui/performance.rs:197 src/ui/performance.rs:237
+#, no-c-format
+msgid "Swap"
+msgstr "Підкачка"
+
+#: src/ui/performance.rs:208 src/ui/performance.rs:228
+#, no-c-format
+msgid "In Use"
+msgstr "Використовується"
+
+#: src/ui/performance.rs:213 src/ui/performance.rs:233
+#, no-c-format
+msgid "Cached"
+msgstr "Кеш"
+
+#: src/ui/performance.rs:218
+#, no-c-format
+msgid "Free"
+msgstr "Вільно"
+
+#: src/ui/performance.rs:232
+#, no-c-format
+msgid "Available"
+msgstr "Доступно"
+
+#: src/ui/performance.rs:245
+#, no-c-format
+msgid "Compressed Swap"
+msgstr "Стиснута підкачка"
+
+#: src/ui/performance.rs:252
+#, no-c-format
+msgid "Memory Pressure"
+msgstr "Тиск пам’яті"
+
+#: src/ui/performance.rs:265
+#, no-c-format
+msgid "Composition"
+msgstr "Склад"
+
+#: src/ui/performance.rs:300
+#, no-c-format
+msgid "Disk Disconnected"
+msgstr "Диск від’єднано"
+
+#: src/ui/performance.rs:348
+#, no-c-format
+msgid "Read"
+msgstr "Читання"
+
+#: src/ui/performance.rs:352
+#, no-c-format
+msgid "Write"
+msgstr "Запис"
+
+#: src/ui/performance.rs:359
+#, no-c-format
+msgid "Read Speed"
+msgstr "Швидкість читання"
+
+#: src/ui/performance.rs:360
+#, no-c-format
+msgid "Write Speed"
+msgstr "Швидкість запису"
+
+#: src/ui/performance.rs:362
+#, no-c-format
+msgid "Active Time"
+msgstr "Час активності"
+
+#: src/ui/performance.rs:366
+#, no-c-format
+msgid "Capacity"
+msgstr "Місткість"
+
+#: src/ui/performance.rs:368
+#, no-c-format
+msgid "Type"
+msgstr "Тип"
+
+#: src/ui/performance.rs:370
 #, no-c-format
 msgid "HDD"
 msgstr "HDD"
 
-#: src/window.rs:670
+#: src/ui/performance.rs:372
 #, no-c-format
 msgid "SSD"
 msgstr "SSD"
 
-#. Translators: a network interface; {name} is the kernels name for it.
-#: src/window.rs:681
+#: src/ui/performance.rs:379
 #, no-c-format
-msgid "Ethernet ({name})"
-msgstr "Ethernet ({name})"
+msgid "Response Time"
+msgstr "Час відгуку"
 
-#. Translators: a network interface; {name} is the kernels name for it.
-#: src/window.rs:683
+#: src/ui/performance.rs:442
 #, no-c-format
-msgid "Wi-Fi ({name})"
-msgstr "Wi-Fi ({name})"
+msgid "Interface Disconnected"
+msgstr "Інтерфейс від’єднано"
 
-#. Translators: a network interface; {name} is the kernels name for it.
-#: src/window.rs:685
+#: src/ui/performance.rs:490 src/ui/performance.rs:501
 #, no-c-format
-msgid "Network ({name})"
-msgstr "Мережа ({name})"
+msgid "Receiving"
+msgstr "Отримання"
 
-#. Translators: one of several graphics cards; {number} counts from 1.
-#: src/window.rs:700
+#: src/ui/performance.rs:494 src/ui/performance.rs:502
 #, no-c-format
-msgid "GPU {number}"
-msgstr "ГП {number}"
+msgid "Sending"
+msgstr "Надсилання"
 
-#: src/window.rs:708
+#: src/ui/performance.rs:504
+#, no-c-format
+msgid "Total Received"
+msgstr "Усього отримано"
+
+#: src/ui/performance.rs:508
+#, no-c-format
+msgid "Total Sent"
+msgstr "Усього надіслано"
+
+#: src/ui/performance.rs:514
+#, no-c-format
+msgid "Link Speed"
+msgstr "Швидкість з’єднання"
+
+#: src/ui/performance.rs:515
+#, no-c-format
+msgid "{value} Mb/s"
+msgstr "{value} Мбіт/с"
+
+#: src/ui/performance.rs:520
+#, no-c-format
+msgid "Driver"
+msgstr "Драйвер"
+
+#: src/ui/performance.rs:523
+#, no-c-format
+msgid "Hardware Address"
+msgstr "Апаратна адреса"
+
+#: src/ui/performance.rs:526
+#, no-c-format
+msgid "IPv4"
+msgstr "IPv4"
+
+#: src/ui/performance.rs:529
+#, no-c-format
+msgid "IPv6"
+msgstr "IPv6"
+
+#: src/ui/performance.rs:538 src/ui/sidebar.rs:134
+#, no-c-format
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#: src/ui/performance.rs:539 src/ui/sidebar.rs:135
+#, no-c-format
+msgid "Ethernet"
+msgstr "Ethernet"
+
+#: src/ui/performance.rs:562
+#, no-c-format
+msgid "GPU Unavailable"
+msgstr "ГП недоступний"
+
+#: src/ui/performance.rs:566 src/ui/performance.rs:690 src/ui/processes.rs:187
+#: src/ui/processes.rs:194 src/ui/sidebar.rs:185
+#, no-c-format
+msgid "GPU"
+msgstr "ГП"
+
+#: src/ui/performance.rs:638
+#, no-c-format
+msgid "Engines"
+msgstr "Блоки"
+
+#: src/ui/performance.rs:644
+#, no-c-format
+msgid "Video Memory"
+msgstr "Відеопам’ять"
+
+#: src/ui/performance.rs:657
+#, no-c-format
+msgid "Power"
+msgstr "Потужність"
+
+#: src/ui/performance.rs:660
+#, no-c-format
+msgid "Clock"
+msgstr "Частота"
+
+#: src/ui/performance.rs:663
+#, no-c-format
+msgid "Fan"
+msgstr "Вентилятор"
+
+#: src/ui/performance.rs:665
+#, no-c-format
+msgid "PCI Slot"
+msgstr "Слот PCI"
+
+#: src/ui/preferences.rs:13
+#, no-c-format
+msgid "s"
+msgstr "с"
+
+#: src/ui/preferences.rs:25
+#, no-c-format
+msgid "1 minute"
+msgstr "1 хвилина"
+
+#: src/ui/preferences.rs:26
+#, no-c-format
+msgid "2 minutes"
+msgstr "2 хвилини"
+
+#: src/ui/preferences.rs:27
+#, no-c-format
+msgid "5 minutes"
+msgstr "5 хвилин"
+
+#: src/ui/preferences.rs:35
+#, no-c-format
+msgid "Sampling"
+msgstr "Опитування"
+
+#: src/ui/preferences.rs:38
+#, no-c-format
+msgid "Performance Interval"
+msgstr "Інтервал продуктивності"
+
+#: src/ui/preferences.rs:43
+#, no-c-format
+msgid "Seconds between updates on performance pages"
+msgstr "Секунд між оновленнями на сторінках продуктивності"
+
+#: src/ui/preferences.rs:47
+#, no-c-format
+msgid "Processes Interval"
+msgstr "Інтервал процесів"
+
+#: src/ui/preferences.rs:52
+#, no-c-format
+msgid "Seconds between updates on the Processes page"
+msgstr "Секунд між оновленнями на сторінці «Процеси»"
+
+#: src/ui/preferences.rs:55
+#, no-c-format
+msgid "Graph History"
+msgstr "Історія графіків"
+
+#: src/ui/preferences.rs:68
+#, no-c-format
+msgid "Display"
+msgstr "Відображення"
+
+#: src/ui/preferences.rs:71
+#, no-c-format
+msgid "Binary Units"
+msgstr "Двійкові одиниці"
+
+#: src/ui/preferences.rs:76
+#, no-c-format
+msgid "Count sizes in 1024s (KiB, MiB, GiB) instead of 1000s"
+msgstr "Рахувати розміри по 1024 (КіБ, МіБ, ГіБ) замість 1000"
+
+#: src/ui/preferences.rs:81
+#, no-c-format
+msgid "All Users' Processes"
+msgstr "Процеси всіх користувачів"
+
+#: src/ui/preferences.rs:85
+#, no-c-format
+msgid "Show processes owned by every user on the system"
+msgstr "Показувати процеси всіх користувачів системи"
+
+#: src/ui/preferences.rs:90
+#, no-c-format
+msgid "General"
+msgstr "Загальні"
+
+#: src/ui/processes.rs:39 src/ui/services.rs:107
+#, no-c-format
+msgid "Search"
+msgstr "Пошук"
+
+#: src/ui/processes.rs:44
+#, no-c-format
+msgid "No Processes"
+msgstr "Немає процесів"
+
+#: src/ui/processes.rs:46
+#, no-c-format
+msgid "No Matching Processes"
+msgstr "Немає відповідних процесів"
+
+#: src/ui/processes.rs:49
+#, no-c-format
+msgid "Waiting for system readings"
+msgstr "Очікування системних показників"
+
+#: src/ui/processes.rs:51
+#, no-c-format
+msgid "Try a different name, command, or PID"
+msgstr "Спробуйте іншу назву, команду або PID"
+
+#: src/ui/processes.rs:68 src/ui/processes.rs:85 src/ui/services.rs:86
+#, no-c-format
+msgid "All"
+msgstr "Усі"
+
+#: src/ui/processes.rs:68 src/ui/processes.rs:83
+#, no-c-format
+msgid "Apps"
+msgstr "Програми"
+
+#: src/ui/processes.rs:68 src/ui/processes.rs:84
+#, no-c-format
+msgid "Tree"
+msgstr "Дерево"
+
+#: src/ui/processes.rs:103
+#, no-c-format
+msgid "Filter by name, command, user, or PID…"
+msgstr "Фільтр за назвою, командою, користувачем або PID…"
+
+#: src/ui/processes.rs:168
+#, no-c-format
+msgid "Name"
+msgstr "Назва"
+
+#: src/ui/processes.rs:181 src/ui/processes.rs:186
+#, no-c-format
+msgid "Disk"
+msgstr "Диск"
+
+#: src/ui/processes.rs:317
+#, no-c-format
+msgid "Stopped"
+msgstr "Зупинено"
+
+#: src/ui/processes.rs:373
+#, no-c-format
+msgid "Copy PID"
+msgstr "Копіювати PID"
+
+#: src/ui/processes.rs:374
+#, no-c-format
+msgid "PID copied"
+msgstr "PID скопійовано"
+
+#: src/ui/processes.rs:379
+#, no-c-format
+msgid "Copy Command"
+msgstr "Копіювати команду"
+
+#: src/ui/processes.rs:380
+#, no-c-format
+msgid "Command copied"
+msgstr "Команду скопійовано"
+
+#: src/ui/processes.rs:386
+#, no-c-format
+msgid "End Process"
+msgstr "Завершити процес"
+
+#: src/ui/processes.rs:395
+#, no-c-format
+msgid "Kill Process"
+msgstr "Завершити примусово"
+
+#: src/ui/services.rs:88
+#, no-c-format
+msgid "Failed"
+msgstr "Збій"
+
+#: src/ui/services.rs:89
+#, no-c-format
+msgid "Inactive"
+msgstr "Неактивні"
+
+#: src/ui/services.rs:111
+#, no-c-format
+msgid "Services Unavailable"
+msgstr "Служби недоступні"
+
+#: src/ui/services.rs:115
+#, no-c-format
+msgid "Loading Services…"
+msgstr "Завантаження служб…"
+
+#: src/ui/services.rs:117
+#, no-c-format
+msgid "No Matching Services"
+msgstr "Відповідних служб немає"
+
+#: src/ui/services.rs:118
+#, no-c-format
+msgid "Try clearing the filter or search query"
+msgstr "Спробуйте скинути фільтр або пошуковий запит"
+
+#: src/ui/services.rs:126 src/ui/sidebar.rs:35
+#, no-c-format
+msgid "Services"
+msgstr "Служби"
+
+#: src/ui/services.rs:132 src/ui/services.rs:146 src/ui/sidebar.rs:196
+#: src/ui/startup.rs:69 src/ui/startup.rs:106
+#, no-c-format
+msgid "System"
+msgstr "Система"
+
+#: src/ui/services.rs:163
+#, no-c-format
+msgid "{n} service failed"
+msgid_plural "{n} services failed"
+msgstr[0] "Збій {n} служби"
+msgstr[1] "Збій {n} служб"
+msgstr[2] "Збій {n} служб"
+
+#: src/ui/services.rs:171
+#, no-c-format
+msgid "Show Failed"
+msgstr "Показати зі збоєм"
+
+#: src/ui/services.rs:180
+#, no-c-format
+msgid "Filter services by unit or description…"
+msgstr "Фільтр служб за юнітом або описом…"
+
+#: src/ui/services.rs:196
+#, no-c-format
+msgid "Service"
+msgstr "Служба"
+
+#: src/ui/services.rs:351
+#, no-c-format
+msgid "Disable at Boot"
+msgstr "Вимкнути автозапуск"
+
+#: src/ui/services.rs:356
+#, no-c-format
+msgid "Enable at Boot"
+msgstr "Увімкнути автозапуск"
+
+#: src/ui/services.rs:368
+#, no-c-format
+msgid "Copy Unit Name"
+msgstr "Копіювати назву юніта"
+
+#: src/ui/services.rs:369
+#, no-c-format
+msgid "Unit name copied"
+msgstr "Назву юніта скопійовано"
+
+#: src/ui/sidebar.rs:175
 #, no-c-format
 msgid "Asleep"
 msgstr "Спить"
 
-#: ui/cpu_page.ui:67 ui/cpu_page.ui:151 ui/gpu_page.ui:63 ui/gpu_page.ui:187
-#: ui/memory_page.ui:64
-msgid "Usage"
-msgstr "Навантаження"
-
-#: ui/cpu_page.ui:81
-msgid "Overall"
-msgstr "Загалом"
-
-#: ui/cpu_page.ui:87
-msgid "Per Core"
-msgstr "За ядрами"
-
-#: ui/cpu_page.ui:106 ui/resources_page.ui:74
-msgid "Processor usage over the last readings"
-msgstr "Завантаження процесора за останні виміри"
-
-#: ui/cpu_page.ui:156 ui/network_page.ui:185
-msgid "Speed"
-msgstr "Частота"
-
-#: ui/cpu_page.ui:161 ui/disk_page.ui:215 ui/gpu_page.ui:197
-msgid "Temperature"
-msgstr "Температура"
-
-#: ui/cpu_page.ui:166
-msgid "Load Average"
-msgstr "Середнє навантаження"
-
-#: ui/cpu_page.ui:176 ui/details_pane.ui:64 ui/details_pane.ui:218
-msgid "Threads"
-msgstr "Потоки"
-
-#: ui/cpu_page.ui:181 ui/memory_page.ui:238
-msgid "Pressure"
-msgstr "Тиск"
-
-#: ui/cpu_page.ui:186
-msgid "Uptime"
-msgstr "Час роботи"
-
-#: ui/cpu_page.ui:200
-msgid "Using the Most CPU"
-msgstr "Хто навантажує ЦП"
-
-#: ui/cpu_page.ui:210 ui/gpu_page.ui:236
-msgid "Open Processes"
-msgstr "Відкрити процеси"
-
-#: ui/details_pane.ui:29 ui/services_page.ui:41
-msgid "Nothing Selected"
-msgstr "Нічого не вибрано"
-
-#: ui/details_pane.ui:30
-msgid "Select an app or process to see more about it"
-msgstr "Виберіть програму чи процес, щоб дізнатися про них більше"
-
-#: ui/details_pane.ui:58
-msgid "Overview"
-msgstr "Огляд"
-
-#: ui/details_pane.ui:70
-msgid "Files"
-msgstr "Файли"
-
-#: ui/details_pane.ui:76 ui/resources_page.ui:210
-msgid "Network"
-msgstr "Мережа"
-
-#: ui/details_pane.ui:130
-msgid "Processor use of what is selected over the last readings"
-msgstr "Навантаження вибраного на процесор за останні виміри"
-
-#: ui/details_pane.ui:168
-msgid "Memory use of what is selected over the last readings"
-msgstr "Споживання пам’яті вибраним за останні виміри"
-
-#: ui/details_pane.ui:184
-msgid "Command Line"
-msgstr "Командний рядок"
-
-#: ui/details_pane.ui:193
-msgid "Running For"
-msgstr "Працює вже"
-
-#: ui/details_pane.ui:201 ui/processes_page.ui:230 ui/services_page.ui:177
-#: ui/services_page.ui:214
-msgid "User"
-msgstr "Користувач"
-
-#: ui/details_pane.ui:209
-msgid "Systemd Unit"
-msgstr "Юніт systemd"
-
-#: ui/details_pane.ui:228
-msgid "Scheduling"
-msgstr "Планування"
-
-#: ui/details_pane.ui:244
-msgid "Priority"
-msgstr "Пріоритет"
-
-#: ui/details_pane.ui:248
-msgid "Low"
-msgstr "Низький"
-
-#: ui/details_pane.ui:249
-msgid "Normal"
-msgstr "Звичайний"
-
-#: ui/details_pane.ui:250
-msgid "High"
-msgstr "Високий"
-
-#: ui/details_pane.ui:258
-msgid "Run in Background"
-msgstr "Працювати у фоні"
-
-#: ui/details_pane.ui:259
-msgid "Gives other work priority. Undoing it may need administrator rights."
-msgstr ""
-"Віддає пріоритет іншій роботі. Для скасування можуть знадобитися права "
-"адміністратора."
-
-#: ui/disk_page.ui:73 ui/disk_page.ui:195
-msgid "Active Time"
-msgstr "Час активності"
-
-#: ui/disk_page.ui:87
-msgid "How busy the disk was over the last readings"
-msgstr "Зайнятість диска за останні виміри"
-
-#: ui/disk_page.ui:108
-msgid "Transfer Rate"
-msgstr "Швидкість передавання"
-
-#: ui/disk_page.ui:121 ui/resources_page.ui:312
-msgid "Disk reads and writes over the last readings"
-msgstr "Читання й запис дисків за останні виміри"
-
-#: ui/disk_page.ui:143 ui/disk_page.ui:200 ui/resources_page.ui:334
-msgid "Reading"
-msgstr "Читання"
-
-#: ui/disk_page.ui:165 ui/disk_page.ui:205 ui/resources_page.ui:363
-msgid "Writing"
-msgstr "Запис"
-
-#: ui/disk_page.ui:210
-msgid "Response Time"
-msgstr "Час відгуку"
-
-#: ui/disk_page.ui:227
-msgid "File Systems"
-msgstr "Файлові системи"
-
-#: ui/disk_page.ui:246
-msgid "Other File Systems"
-msgstr "Інші файлові системи"
-
-#: ui/gpu_page.ui:76
-msgid "GPU usage over the last readings"
-msgstr "Навантаження ГП за останні виміри"
-
-#: ui/gpu_page.ui:96
-msgid "Engines"
-msgstr "Блоки"
-
-#: ui/gpu_page.ui:105
-msgid "Only the work of processes Locus may read is counted"
-msgstr "Враховується робота лише тих процесів, які Locus може читати"
-
-#: ui/gpu_page.ui:139 ui/gpu_page.ui:192
-msgid "Video Memory"
-msgstr "Відеопам’ять"
-
-#: ui/gpu_page.ui:152
-msgid "Video memory in use over the last readings"
-msgstr "Зайнята відеопам’ять за останні виміри"
-
-#: ui/gpu_page.ui:202
-msgid "Power"
-msgstr "Потужність"
-
-#: ui/gpu_page.ui:207
-msgid "Core Clock"
-msgstr "Частота ядра"
-
-#: ui/gpu_page.ui:212
-msgid "Fan"
-msgstr "Вентилятор"
-
-#: ui/gpu_page.ui:226
-msgid "Using the Most GPU"
-msgstr "Хто навантажує ГП"
-
-#: ui/memory_page.ui:77 ui/resources_page.ui:130
-msgid "Memory and swap in use over the last readings"
-msgstr "Зайнята пам’ять і підкачка за останні виміри"
-
-#: ui/memory_page.ui:128 ui/memory_page.ui:228 ui/resources_page.ui:181
-msgid "Swap"
-msgstr "Підкачка"
-
-#: ui/memory_page.ui:157
-msgid "Composition"
-msgstr "Склад"
-
-#: ui/memory_page.ui:168
-msgid ""
-"How the memory is divided between what is in use, the cache, the buffers and "
-"what is free"
-msgstr "Як пам’ять поділено між використовуваною, кешем, буферами та вільною"
-
-#: ui/memory_page.ui:182
-msgid "In Use"
-msgstr "Використовується"
-
-#: ui/memory_page.ui:187
-msgid "Cache"
-msgstr "Кеш"
-
-#: ui/memory_page.ui:192
-msgid "Buffers"
-msgstr "Буфери"
-
-#: ui/memory_page.ui:197
-msgid "Free"
-msgstr "Вільно"
-
-#: ui/memory_page.ui:218
-msgid "Available"
-msgstr "Доступно"
-
-#: ui/memory_page.ui:223
-msgid "Committed"
-msgstr "Виділено"
-
-#: ui/memory_page.ui:233
-msgid "Swap Compression"
-msgstr "Стиснення підкачки"
-
-#: ui/network_page.ui:62
-msgid "Throughput"
-msgstr "Пропускна здатність"
-
-#: ui/network_page.ui:74 ui/resources_page.ui:221
-msgid "Network traffic over the last readings"
-msgstr "Мережевий обмін за останні виміри"
-
-#: ui/network_page.ui:96 ui/network_page.ui:144 ui/resources_page.ui:243
-msgid "Receiving"
-msgstr "Отримання"
-
-#: ui/network_page.ui:118 ui/network_page.ui:149 ui/resources_page.ui:272
-msgid "Sending"
-msgstr "Надсилання"
-
-#: ui/network_page.ui:154
-msgid "Received Since Boot"
-msgstr "Отримано від завантаження"
-
-#: ui/network_page.ui:159
-msgid "Sent Since Boot"
-msgstr "Надіслано від завантаження"
-
-#: ui/network_page.ui:170
-msgid "Connection"
-msgstr "З’єднання"
-
-#: ui/network_page.ui:193
-msgid "IPv4 Address"
-msgstr "Адреса IPv4"
-
-#: ui/network_page.ui:202
-msgid "IPv6 Address"
-msgstr "Адреса IPv6"
-
-#: ui/network_page.ui:211
-msgid "Hardware Address"
-msgstr "Апаратна адреса"
-
-#: ui/network_page.ui:220
-msgid "Driver"
-msgstr "Драйвер"
-
-#: ui/preferences_dialog.ui:14
-msgid "Update Interval"
-msgstr "Інтервал оновлення"
-
-#: ui/preferences_dialog.ui:15
-msgid "How often a page is read again while it is shown"
-msgstr "Як часто сторінка оновлюється, поки вона відкрита"
-
-#: ui/preferences_dialog.ui:23
-msgid "Other Pages"
-msgstr "Інші сторінки"
-
-#: ui/preferences_dialog.ui:30
-msgid "Units"
-msgstr "Одиниці"
-
-#: ui/preferences_dialog.ui:33
-msgid "Binary Units"
-msgstr "Двійкові одиниці"
-
-#: ui/preferences_dialog.ui:34
-msgid ""
-"Count sizes in 1024s, as KiB, MiB and GiB, rather than in 1000s, as kB, MB "
-"and GB"
-msgstr ""
-"Рахувати розміри по 1024, у КіБ, МіБ і ГіБ, а не по 1000, у кБ, МБ і ГБ"
-
-#: ui/processes_page.ui:64 ui/services_page.ui:190
-msgid "Show Details"
-msgstr "Показати подробиці"
-
-#: ui/processes_page.ui:71 ui/services_page.ui:160 ui/shortcuts_dialog.ui:80
-msgid "Search"
-msgstr "Пошук"
-
-#: ui/processes_page.ui:79
-msgid "Arrange Processes"
-msgstr "Упорядкувати процеси"
-
-#: ui/processes_page.ui:89 ui/processes_page.ui:145
-msgid "Tree"
-msgstr "Дерево"
-
-#: ui/processes_page.ui:95 ui/processes_page.ui:151
-msgid "All"
-msgstr "Усі"
-
-#: ui/processes_page.ui:116
-msgid "Search processes"
-msgstr "Пошук процесів"
-
-#: ui/processes_page.ui:204
-msgid "Reading processes"
-msgstr "Читання процесів"
-
-#: ui/processes_page.ui:223 ui/services_page.ui:275
-msgid "Name"
-msgstr "Назва"
-
-#: ui/processes_page.ui:262
-msgid "ID"
-msgstr "ID"
-
-#: ui/processes_page.ui:278
-msgid "No Matching Processes"
-msgstr "Немає відповідних процесів"
-
-#: ui/processes_page.ui:291 ui/processes_page.ui:331
-msgid "_Stop"
-msgstr "_Зупинити"
-
-#: ui/processes_page.ui:298 ui/processes_page.ui:336
-msgid "_Continue"
-msgstr "_Продовжити"
-
-#: ui/processes_page.ui:306 ui/processes_page.ui:347
-msgid "_Kill"
-msgstr "_Убити"
-
-#: ui/processes_page.ui:316 ui/processes_page.ui:343
-msgid "_End"
-msgstr "_Завершити"
-
-#: ui/resources_page.ui:38
-msgid "Processor"
-msgstr "Процесор"
-
-#: ui/resources_page.ui:301
-msgid "Disks"
-msgstr "Диски"
-
-#: ui/services_page.ui:42
-msgid "Select a service to see more about it"
-msgstr "Виберіть службу, щоб дізнатися про неї більше"
-
-#: ui/services_page.ui:72
-msgid "Start at Boot"
-msgstr "Запускати під час завантаження"
-
-#: ui/services_page.ui:77
-msgid "Unit"
-msgstr "Юніт"
-
-#: ui/services_page.ui:86
-msgid "Last Changed"
-msgstr "Остання зміна"
-
-#: ui/services_page.ui:94
-msgid "Unit File"
-msgstr "Файл юніта"
-
-#: ui/services_page.ui:105
-msgid "Recent Log"
-msgstr "Нещодавній журнал"
-
-#: ui/services_page.ui:129
-msgid "Show Full Log"
-msgstr "Показати весь журнал"
-
-#: ui/services_page.ui:229
-msgid "Search services"
-msgstr "Пошук служб"
-
-#: ui/services_page.ui:256
-msgid "Reading services"
-msgstr "Читання служб"
-
-#: ui/services_page.ui:282
-msgid "Status"
-msgstr "Стан"
-
-#: ui/services_page.ui:288
-msgid "At Startup"
-msgstr "Під час запуску"
-
-#: ui/services_page.ui:316
-msgid "Services Could Not Be Read"
-msgstr "Не вдалося прочитати служби"
-
-#: ui/services_page.ui:317
-msgid "Locus reads services from systemd, which did not answer"
-msgstr "Locus читає служби із systemd, а він не відповів"
-
-#: ui/services_page.ui:328
-msgid "No Matching Services"
-msgstr "Відповідних служб немає"
-
-#: ui/services_page.ui:339
-msgid "_Start"
-msgstr "_Запуск"
-
-#: ui/services_page.ui:346
-msgid "St_op"
-msgstr "_Стоп"
-
-#: ui/services_page.ui:353
-msgid "_Restart"
-msgstr "_Перезапуск"
-
-#: ui/shortcuts_dialog.ui:12
-msgid "General"
-msgstr "Загальні"
-
-#: ui/shortcuts_dialog.ui:51
-msgid "Preferences"
-msgstr "Налаштування"
-
-#: ui/shortcuts_dialog.ui:57
-msgid "Keyboard Shortcuts"
-msgstr "Комбінації клавіш"
-
-#: ui/shortcuts_dialog.ui:63
-msgid "Close Window"
-msgstr "Закрити вікно"
-
-#: ui/shortcuts_dialog.ui:69
-msgid "Quit"
-msgstr "Вийти"
-
-#: ui/shortcuts_dialog.ui:86
-msgid "End Process"
-msgstr "Завершити процес"
-
-#: ui/shortcuts_dialog.ui:92
-msgid "Kill Process"
-msgstr "Завершити примусово"
-
-#: ui/shortcuts_dialog.ui:98
-msgid "Process Menu"
-msgstr "Меню процесу"
-
-#: ui/startup_page.ui:57
-msgid "_Add App"
-msgstr "_Додати"
-
-#: ui/startup_page.ui:72
-msgid "No apps start with this session"
-msgstr "Разом із цим сеансом нічого не запускається"
-
-#: ui/startup_page.ui:94
-msgid "Last Boot"
-msgstr "Останнє завантаження"
-
-#: ui/startup_page.ui:134
-msgid "How long each part of the last boot took"
-msgstr "Скільки тривала кожна частина останнього завантаження"
-
-#: ui/startup_page.ui:148
+#: src/ui/sidebar.rs:197
+#, no-c-format
+msgid "Performance"
+msgstr "Продуктивність"
+
+#: src/ui/startup.rs:32 src/ui/startup.rs:36
+#, no-c-format
+msgid "Boot Time"
+msgstr "Час завантаження"
+
+#: src/ui/startup.rs:38
+#, no-c-format
+msgid "Add App…"
+msgstr "Додати програму…"
+
+#: src/ui/startup.rs:48
+#, no-c-format
 msgid "Firmware"
 msgstr "Мікропрограма"
 
-#: ui/startup_page.ui:153
+#: src/ui/startup.rs:55
+#, no-c-format
 msgid "Loader"
 msgstr "Завантажувач"
 
-#: ui/startup_page.ui:158
+#: src/ui/startup.rs:62
+#, no-c-format
 msgid "Kernel"
 msgstr "Ядро"
 
-#: ui/startup_page.ui:168
+#: src/ui/startup.rs:76
+#, no-c-format
 msgid "Session"
 msgstr "Сеанс"
 
-#: ui/startup_page.ui:186
-msgid "Slowest Services"
-msgstr "Найповільніші служби"
+#: src/ui/startup.rs:91
+#, no-c-format
+msgid "No Startup Apps"
+msgstr "Немає програм автозапуску"
 
-#: ui/startup_page.ui:196
-msgid "Open Services"
-msgstr "Відкрити служби"
+#: src/ui/startup.rs:92
+#, no-c-format
+msgid "Apps added here start automatically with your session"
+msgstr "Додані сюди програми запускаються автоматично разом із сеансом"
 
-#: ui/window.ui:70
-msgid "Main Menu"
-msgstr "Головне меню"
+#: src/ui/startup.rs:139
+#, no-c-format
+msgid "Startup Apps"
+msgstr "Програми автозапуску"
 
-#: ui/window.ui:147
-msgid "Show _All Processes"
-msgstr "Показувати _всі процеси"
+#: src/ui/startup.rs:156
+#, no-c-format
+msgid "Slowest Boot Services"
+msgstr "Найповільніші служби завантаження"
 
-#: ui/window.ui:153
-msgid "_Preferences"
-msgstr "_Налаштування"
+#: src/ui/startup.rs:181
+#, no-c-format
+msgid "Search installed apps…"
+msgstr "Пошук встановлених програм…"
 
-#: ui/window.ui:157
-msgid "_Keyboard Shortcuts"
-msgstr "_Комбінації клавіш"
+#: src/ui/startup.rs:187
+#, no-c-format
+msgid "No Matching Apps"
+msgstr "Немає відповідних програм"
 
-#: ui/window.ui:161
-msgid "_About Locus"
-msgstr "_Про Locus"
+#: src/ui/startup.rs:213
+#, no-c-format
+msgid "Add Startup App"
+msgstr "Додати в автозапуск"
+
+#: src/ui/widgets.rs:118 src/ui/widgets.rs:148
+#, no-c-format
+msgid "1 min"
+msgstr "1 хв"
+
+#: src/ui/widgets.rs:118 src/ui/widgets.rs:149
+#, no-c-format
+msgid "2 min"
+msgstr "2 хв"
+
+#: src/ui/widgets.rs:118 src/ui/widgets.rs:150
+#, no-c-format
+msgid "5 min"
+msgstr "5 хв"
+
+#: src/ui/widgets.rs:241
+#, no-c-format
+msgid "File Systems"
+msgstr "Файлові системи"
+
+#~ msgid "Seconds between readings while any page but Processes is shown"
+#~ msgstr ""
+#~ "Секунди між вимірами, поки відкрито будь-яку сторінку, крім «Процесів»"
+
+#~ msgid "Sizes in binary units"
+#~ msgstr "Розміри у двійкових одиницях"
+
+#~ msgid ""
+#~ "When on, sizes are counted in 1024s and written as KiB, MiB and GiB; when "
+#~ "off, in 1000s, as kB, MB and GB."
+#~ msgstr ""
+#~ "Якщо увімкнено, розміри рахуються по 1024 і записуються в КіБ, МіБ і ГіБ; "
+#~ "якщо вимкнено — по 1000, у кБ, МБ і ГБ."
+
+#~ msgid "When off, only the processes of the user running Locus are listed."
+#~ msgstr ""
+#~ "Якщо вимкнено, показуються лише процеси користувача, який запустив Locus."
+
+#~ msgid "How the list of processes is arranged"
+#~ msgstr "Як упорядковано список процесів"
+
+#~ msgid ""
+#~ "Apps lists the running apps first, each with its processes, then the "
+#~ "other processes as trees. Tree lists every process under what started it. "
+#~ "All lists every process on its own."
+#~ msgstr ""
+#~ "«Програми» показує спочатку запущені програми з їхніми процесами, потім "
+#~ "інші процеси деревами. «Дерево» показує кожен процес під тим, що його "
+#~ "запустило. «Усі» показує кожен процес окремо."
+
+#~ msgid "How far back the graphs reach"
+#~ msgstr "Як далеко в минуле сягають графіки"
+
+#~ msgid "Window size"
+#~ msgstr "Розмір вікна"
+
+#~ msgid "Window maximized"
+#~ msgstr "Вікно розгорнуто"
+
+#, no-c-format
+#~ msgid "Back"
+#~ msgstr "Назад"
+
+#, no-c-format
+#~ msgid "CPU {number}"
+#~ msgstr "ЦП {number}"
+
+#, no-c-format
+#~ msgid "Could not change the priority: {reason}"
+#~ msgstr "Не вдалося змінити пріоритет: {reason}"
+
+#, no-c-format
+#~ msgid "Could not run it in the background: {reason}"
+#~ msgstr "Не вдалося перевести у фон: {reason}"
+
+#, no-c-format
+#~ msgid "Could not bring it back from the background: {reason}"
+#~ msgstr "Не вдалося повернути з фону: {reason}"
+
+#, no-c-format
+#~ msgid "administrator rights are needed"
+#~ msgstr "потрібні права адміністратора"
+
+#, no-c-format
+#~ msgid "Only its owner may look at this"
+#~ msgstr "Переглядати це може лише власник"
+
+#, no-c-format
+#~ msgid "None"
+#~ msgstr "Немає"
+
+#, no-c-format
+#~ msgid "Thread {id}"
+#~ msgstr "Потік {id}"
+
+#, no-c-format
+#~ msgid "Read and Write"
+#~ msgstr "Читання й запис"
+
+#, no-c-format
+#~ msgid "Open"
+#~ msgstr "Відкрито"
+
+#, no-c-format
+#~ msgid "{first}, {second}"
+#~ msgstr "{first}, {second}"
+
+#, no-c-format
+#~ msgid "The card is asleep, and is left so: reading it would wake it"
+#~ msgstr "Відеокарта спить, і її не чіпають: читання розбудило б її"
+
+#, no-c-format
+#~ msgid "The driver does not report usage"
+#~ msgstr "Драйвер не повідомляє про навантаження"
+
+#, no-c-format
+#~ msgid "Compute"
+#~ msgstr "Обчислення"
+
+#, no-c-format
+#~ msgid "Video Decode"
+#~ msgstr "Декодування відео"
+
+#, no-c-format
+#~ msgid "Video Encode"
+#~ msgstr "Кодування відео"
+
+#, no-c-format
+#~ msgid "Last 2 Minutes"
+#~ msgstr "Останні 2 хвилини"
+
+#, no-c-format
+#~ msgid "Last 5 Minutes"
+#~ msgstr "Останні 5 хвилин"
+
+#, no-c-format
+#~ msgid "Last 60 Seconds"
+#~ msgstr "Останні 60 секунд"
+
+#, no-c-format
+#~ msgid "{ratio} to 1"
+#~ msgstr "{ratio} до 1"
+
+#, no-c-format
+#~ msgid "{value} Gbit/s"
+#~ msgstr "{value} Гбіт/с"
+
+#, no-c-format
+#~ msgid "Every Second"
+#~ msgstr "Щосекунди"
+
+#, no-c-format
+#~ msgid "Every 2 Seconds"
+#~ msgstr "Кожні 2 секунди"
+
+#, no-c-format
+#~ msgid "Every 5 Seconds"
+#~ msgstr "Кожні 5 секунд"
+
+#, no-c-format
+#~ msgid "Every 10 Seconds"
+#~ msgstr "Кожні 10 секунд"
+
+#, no-c-format
+#~ msgid ""
+#~ "Only your own processes are searched. Turn on “Show All Processes” in the "
+#~ "main menu to search every one."
+#~ msgstr ""
+#~ "Пошук іде лише серед ваших процесів. Увімкніть «Показувати всі процеси» в "
+#~ "головному меню, щоб шукати серед усіх."
+
+#, no-c-format
+#~ msgid "Background Processes"
+#~ msgstr "Фонові процеси"
+
+#, no-c-format
+#~ msgid "Disk use of other users' processes is not shown"
+#~ msgstr "Використання диска процесами інших користувачів не показується"
+
+#, no-c-format
+#~ msgid "GPU use of other users' processes is not shown"
+#~ msgstr "Використання ГП процесами інших користувачів не показується"
+
+#, no-c-format
+#~ msgid "Process {pid}"
+#~ msgstr "Процес {pid}"
+
+#, no-c-format
+#~ msgid "{count} Running App"
+#~ msgid_plural "{count} Running Apps"
+#~ msgstr[0] "{count} запущена програма"
+#~ msgstr[1] "{count} запущені програми"
+#~ msgstr[2] "{count} запущених програм"
+
+#, no-c-format
+#~ msgid "{count} Running Process"
+#~ msgid_plural "{count} Running Processes"
+#~ msgstr[0] "{count} запущений процес"
+#~ msgstr[1] "{count} запущені процеси"
+#~ msgstr[2] "{count} запущених процесів"
+
+#, no-c-format
+#~ msgid ""
+#~ "Its {count} process ends at once, without a chance to save its work or "
+#~ "clean up."
+#~ msgid_plural ""
+#~ "Its {count} processes end at once, without a chance to save their work or "
+#~ "clean up."
+#~ msgstr[0] ""
+#~ "Її {count} процес завершиться одразу, без змоги зберегти роботу чи "
+#~ "прибрати за собою."
+#~ msgstr[1] ""
+#~ "Її {count} процеси завершаться одразу, без змоги зберегти роботу чи "
+#~ "прибрати за собою."
+#~ msgstr[2] ""
+#~ "Її {count} процесів завершаться одразу, без змоги зберегти роботу чи "
+#~ "прибрати за собою."
+
+#, no-c-format
+#~ msgid ""
+#~ "Process {pid} ends at once, without a chance to save its work or clean up."
+#~ msgstr ""
+#~ "Процес {pid} завершиться одразу, без змоги зберегти роботу чи прибрати за "
+#~ "собою."
+
+#, no-c-format
+#~ msgid "_Kill App"
+#~ msgstr "Завершити програму _примусово"
+
+#, no-c-format
+#~ msgid "_Kill Process"
+#~ msgstr "Завершити _примусово"
+
+#, no-c-format
+#~ msgid ""
+#~ "Its {count} process is asked to quit. Work it has not saved may be lost."
+#~ msgid_plural ""
+#~ "Its {count} processes are asked to quit. Work they have not saved may be "
+#~ "lost."
+#~ msgstr[0] ""
+#~ "Її {count} процесу буде запропоновано завершитися. Незбережену роботу "
+#~ "може бути втрачено."
+#~ msgstr[1] ""
+#~ "Її {count} процесам буде запропоновано завершитися. Незбережену роботу "
+#~ "може бути втрачено."
+#~ msgstr[2] ""
+#~ "Її {count} процесам буде запропоновано завершитися. Незбережену роботу "
+#~ "може бути втрачено."
+
+#, no-c-format
+#~ msgid "Process {pid} is asked to quit. Work it has not saved may be lost."
+#~ msgstr ""
+#~ "Процесу {pid} буде запропоновано завершитися. Незбережену роботу може "
+#~ "бути втрачено."
+
+#, no-c-format
+#~ msgid "_End App"
+#~ msgstr "_Завершити програму"
+
+#, no-c-format
+#~ msgid "_End Process"
+#~ msgstr "_Завершити процес"
+
+#, no-c-format
+#~ msgid "“{name}” has already exited"
+#~ msgstr "«{name}» вже завершився"
+
+#, no-c-format
+#~ msgid "Could not end “{name}”: {reason}"
+#~ msgstr "Не вдалося завершити «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "Could not kill “{name}”: {reason}"
+#~ msgstr "Не вдалося примусово завершити «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "Could not stop “{name}”: {reason}"
+#~ msgstr "Не вдалося зупинити «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "Could not continue “{name}”: {reason}"
+#~ msgstr "Не вдалося продовжити «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "it belongs to another user"
+#~ msgstr "процес належить іншому користувачеві"
+
+#, no-c-format
+#~ msgid "How Far Back the Graphs Reach"
+#~ msgstr "Глибина графіків"
+
+#, no-c-format
+#~ msgid "Finished"
+#~ msgstr "Завершена"
+
+#, no-c-format
+#~ msgid "Stopping"
+#~ msgstr "Зупиняється"
+
+#, no-c-format
+#~ msgid "Automatic"
+#~ msgstr "Автоматично"
+
+#, no-c-format
+#~ msgid "Masked"
+#~ msgstr "Замаскована"
+
+#, no-c-format
+#~ msgid "{count} Service"
+#~ msgid_plural "{count} Services"
+#~ msgstr[0] "{count} служба"
+#~ msgstr[1] "{count} служби"
+#~ msgstr[2] "{count} служб"
+
+#, no-c-format
+#~ msgid "{count} Running"
+#~ msgid_plural "{count} Running"
+#~ msgstr[0] "{count} працює"
+#~ msgstr[1] "{count} працюють"
+#~ msgstr[2] "{count} працюють"
+
+#, no-c-format
+#~ msgid "Show All"
+#~ msgstr "Показати всі"
+
+#, no-c-format
+#~ msgid "Show"
+#~ msgstr "Показати"
+
+#, no-c-format
+#~ msgid "No entries that can be read"
+#~ msgstr "Немає записів, доступних для читання"
+
+#, no-c-format
+#~ msgid "_Stop Service"
+#~ msgstr "_Зупинити службу"
+
+#, no-c-format
+#~ msgid "Restart “{name}”?"
+#~ msgstr "Перезапустити «{name}»?"
+
+#, no-c-format
+#~ msgid "_Restart Service"
+#~ msgstr "_Перезапустити службу"
+
+#, no-c-format
+#~ msgid "What relies on this service may stop working."
+#~ msgstr "Те, що залежить від цієї служби, може перестати працювати."
+
+#, no-c-format
+#~ msgid "Could not start “{name}”: {reason}"
+#~ msgstr "Не вдалося запустити «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "Could not restart “{name}”: {reason}"
+#~ msgstr "Не вдалося перезапустити «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "Could not change when “{name}” starts: {reason}"
+#~ msgstr "Не вдалося змінити запуск «{name}»: {reason}"
+
+#, no-c-format
+#~ msgid "Your Autostart Folder"
+#~ msgstr "Ваша тека автозапуску"
+
+#, no-c-format
+#~ msgid "Not Measured"
+#~ msgstr "Не виміряно"
+
+#, no-c-format
+#~ msgid "Start “{name}” at Login"
+#~ msgstr "Запускати «{name}» під час входу"
+
+#, no-c-format
+#~ msgid "Could not change when “{name}” starts"
+#~ msgstr "Не вдалося змінити запуск «{name}»"
+
+#, no-c-format
+#~ msgid "Remove “{name}” From Startup?"
+#~ msgstr "Прибрати «{name}» з автозапуску?"
+
+#, no-c-format
+#~ msgid ""
+#~ "It will no longer start with your session. The app itself stays installed."
+#~ msgstr ""
+#~ "Вона більше не запускатиметься разом із сеансом. Сама програма залишиться "
+#~ "встановленою."
+
+#, no-c-format
+#~ msgid "Could not remove “{name}”"
+#~ msgstr "Не вдалося прибрати «{name}»"
+
+#, no-c-format
+#~ msgid "Could not add “{name}”"
+#~ msgstr "Не вдалося додати «{name}»"
+
+#, no-c-format
+#~ msgid "What uses the most"
+#~ msgstr "Що споживає найбільше"
+
+#, no-c-format
+#~ msgid "Disk {number} ({name})"
+#~ msgstr "Диск {number} ({name})"
+
+#, no-c-format
+#~ msgid "Wi-Fi ({name})"
+#~ msgstr "Wi-Fi ({name})"
+
+#, no-c-format
+#~ msgid "Network ({name})"
+#~ msgstr "Мережа ({name})"
+
+#, no-c-format
+#~ msgid "GPU {number}"
+#~ msgstr "ГП {number}"
+
+#~ msgid "Usage"
+#~ msgstr "Навантаження"
+
+#~ msgid "Overall"
+#~ msgstr "Загалом"
+
+#~ msgid "Processor usage over the last readings"
+#~ msgstr "Завантаження процесора за останні виміри"
+
+#~ msgid "Using the Most CPU"
+#~ msgstr "Хто навантажує ЦП"
+
+#~ msgid "Open Processes"
+#~ msgstr "Відкрити процеси"
+
+#~ msgid "Select an app or process to see more about it"
+#~ msgstr "Виберіть програму чи процес, щоб дізнатися про них більше"
+
+#~ msgid "Processor use of what is selected over the last readings"
+#~ msgstr "Навантаження вибраного на процесор за останні виміри"
+
+#~ msgid "Memory use of what is selected over the last readings"
+#~ msgstr "Споживання пам’яті вибраним за останні виміри"
+
+#~ msgid "Running For"
+#~ msgstr "Працює вже"
+
+#~ msgid "Systemd Unit"
+#~ msgstr "Юніт systemd"
+
+#~ msgid "Scheduling"
+#~ msgstr "Планування"
+
+#~ msgid "Gives other work priority. Undoing it may need administrator rights."
+#~ msgstr ""
+#~ "Віддає пріоритет іншій роботі. Для скасування можуть знадобитися права "
+#~ "адміністратора."
+
+#~ msgid "How busy the disk was over the last readings"
+#~ msgstr "Зайнятість диска за останні виміри"
+
+#~ msgid "Transfer Rate"
+#~ msgstr "Швидкість передавання"
+
+#~ msgid "Disk reads and writes over the last readings"
+#~ msgstr "Читання й запис дисків за останні виміри"
+
+#~ msgid "Reading"
+#~ msgstr "Читання"
+
+#~ msgid "Writing"
+#~ msgstr "Запис"
+
+#~ msgid "Other File Systems"
+#~ msgstr "Інші файлові системи"
+
+#~ msgid "GPU usage over the last readings"
+#~ msgstr "Навантаження ГП за останні виміри"
+
+#~ msgid "Only the work of processes Locus may read is counted"
+#~ msgstr "Враховується робота лише тих процесів, які Locus може читати"
+
+#~ msgid "Video memory in use over the last readings"
+#~ msgstr "Зайнята відеопам’ять за останні виміри"
+
+#~ msgid "Using the Most GPU"
+#~ msgstr "Хто навантажує ГП"
+
+#~ msgid "Memory and swap in use over the last readings"
+#~ msgstr "Зайнята пам’ять і підкачка за останні виміри"
+
+#~ msgid ""
+#~ "How the memory is divided between what is in use, the cache, the buffers "
+#~ "and what is free"
+#~ msgstr ""
+#~ "Як пам’ять поділено між використовуваною, кешем, буферами та вільною"
+
+#~ msgid "Buffers"
+#~ msgstr "Буфери"
+
+#~ msgid "Committed"
+#~ msgstr "Виділено"
+
+#~ msgid "Swap Compression"
+#~ msgstr "Стиснення підкачки"
+
+#~ msgid "Throughput"
+#~ msgstr "Пропускна здатність"
+
+#~ msgid "Network traffic over the last readings"
+#~ msgstr "Мережевий обмін за останні виміри"
+
+#~ msgid "Received Since Boot"
+#~ msgstr "Отримано від завантаження"
+
+#~ msgid "Sent Since Boot"
+#~ msgstr "Надіслано від завантаження"
+
+#~ msgid "IPv4 Address"
+#~ msgstr "Адреса IPv4"
+
+#~ msgid "IPv6 Address"
+#~ msgstr "Адреса IPv6"
+
+#~ msgid "How often a page is read again while it is shown"
+#~ msgstr "Як часто сторінка оновлюється, поки вона відкрита"
+
+#~ msgid "Units"
+#~ msgstr "Одиниці"
+
+#~ msgid "Show Details"
+#~ msgstr "Показати подробиці"
+
+#~ msgid "Arrange Processes"
+#~ msgstr "Упорядкувати процеси"
+
+#~ msgid "Reading processes"
+#~ msgstr "Читання процесів"
+
+#~ msgid "Disks"
+#~ msgstr "Диски"
+
+#~ msgid "Last Changed"
+#~ msgstr "Остання зміна"
+
+#~ msgid "Services Could Not Be Read"
+#~ msgstr "Не вдалося прочитати служби"
+
+#~ msgid "Locus reads services from systemd, which did not answer"
+#~ msgstr "Locus читає служби із systemd, а він не відповів"
+
+#~ msgid "St_op"
+#~ msgstr "_Стоп"
+
+#~ msgid "Keyboard Shortcuts"
+#~ msgstr "Комбінації клавіш"
+
+#~ msgid "Quit"
+#~ msgstr "Вийти"
+
+#~ msgid "Process Menu"
+#~ msgstr "Меню процесу"
+
+#~ msgid "_Add App"
+#~ msgstr "_Додати"
+
+#~ msgid "No apps start with this session"
+#~ msgstr "Разом із цим сеансом нічого не запускається"
+
+#~ msgid "Last Boot"
+#~ msgstr "Останнє завантаження"
+
+#~ msgid "How long each part of the last boot took"
+#~ msgstr "Скільки тривала кожна частина останнього завантаження"
+
+#~ msgid "Main Menu"
+#~ msgstr "Головне меню"
+
+#~ msgid "_Preferences"
+#~ msgstr "_Налаштування"
+
+#~ msgid "_Keyboard Shortcuts"
+#~ msgstr "_Комбінації клавіш"
+
+#~ msgid "_About Locus"
+#~ msgstr "_Про Locus"
 
 #~ msgid "Seconds between readings while Resources is shown"
 #~ msgstr "Секунди між вимірами, поки відкрито «Ресурси»"
