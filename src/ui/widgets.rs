@@ -125,11 +125,11 @@ pub fn with_range_controls(page: Page<Message>, active: GraphRange, narrow: bool
                 })
             },
         );
-        return page.pinned(
+        return page.pinned(column![
             switcher
                 .align(Align::Center, Align::Center)
                 .margin(Insets::xy(12.0, 4.0)),
-        );
+        ]);
     }
     let [r1, r2, r3] = range_buttons(active);
     page.action(r1).action(r2).action(r3)
