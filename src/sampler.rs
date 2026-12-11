@@ -6,7 +6,6 @@ use crate::procfs::{self, CpuTimes, DiskCounters, Memory};
 use meridian_desktop::apps;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
-use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::mem::MaybeUninit;
@@ -188,9 +187,49 @@ pub struct App {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Scope {
     pub processes: bool,
+    pub process_details: bool,
     pub filesystems: bool,
     /// The kind of device whose page is shown, to read what only that page needs.
     pub focus: Option<Focus>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ProcessMetrics {
+    memory: bool,
+    disk: bool,
+    gpu: bool,
+}
+
+impl Scope {
+    fn process_metrics(self) -> ProcessMetrics {
+        match self.focus {
+            None => ProcessMetrics {
+                memory: true,
+                disk: true,
+                gpu: true,
+            },
+            Some(Focus::Cpu) => ProcessMetrics {
+                memory: self.process_details,
+                disk: false,
+                gpu: false,
+            },
+            Some(Focus::Memory) => ProcessMetrics {
+                memory: true,
+                disk: false,
+                gpu: false,
+            },
+            Some(Focus::Gpu) => ProcessMetrics {
+                memory: self.process_details,
+                disk: false,
+                gpu: true,
+            },
+            Some(Focus::Disk | Focus::Network) => ProcessMetrics {
+                memory: self.process_details,
+                disk: false,
+                gpu: false,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,6 +302,8 @@ pub struct Sampler {
     /// Share of its time each engine spent on the processes read, by card and engine.
     engine_use: HashMap<String, f64>,
     processes_at: Option<Instant>,
+    io_at: Option<Instant>,
+    gpu_at: Option<Instant>,
     processes: HashMap<u32, Tracked>,
     generation: u64,
     users: HashMap<u32, Arc<str>>,
@@ -308,6 +349,8 @@ impl Sampler {
             cpu_sensor: None,
             engine_use: HashMap::new(),
             processes_at: None,
+            io_at: None,
+            gpu_at: None,
             processes: HashMap::new(),
             generation: 0,
             users: HashMap::new(),
@@ -329,15 +372,22 @@ impl Sampler {
         let now = Instant::now();
         let seconds = self.at.map(|at| now.duration_since(at).as_secs_f64());
         self.at = Some(now);
-        let mut system = self.read_system(seconds.filter(|s| *s > 0.0), scope.focus);
+        let mut system =
+            self.read_system(seconds.filter(|s| *s > 0.0), scope.focus, !scope.processes);
         if scope.filesystems {
             system.filesystems = Some(self.read_filesystems());
         }
         let processes = if scope.processes {
-            Some(self.read_processes(now))
+            let (samples, total_pids) = self.read_processes(now, scope.process_metrics());
+            if let Some(detail) = &mut system.cpu_detail {
+                detail.processes = total_pids;
+            }
+            Some(samples)
         } else {
             // The counters kept would be stale by the time processes are asked for again.
             self.processes_at = None;
+            self.io_at = None;
+            self.gpu_at = None;
             None
         };
         if scope.focus == Some(Focus::Gpu) {
@@ -365,7 +415,12 @@ impl Sampler {
         }
     }
 
-    fn read_system(&mut self, seconds: Option<f64>, focus: Option<Focus>) -> System {
+    fn read_system(
+        &mut self,
+        seconds: Option<f64>,
+        focus: Option<Focus>,
+        count_processes: bool,
+    ) -> System {
         let mut system = System {
             cpu_model: self.cpu_model.clone(),
             ..System::default()
@@ -443,15 +498,16 @@ impl Sampler {
                 .map(|(name, counters)| (name.to_owned(), counters))
                 .collect();
             let before = &self.disks;
-            let sectors: HashMap<String, (u64, u64)> = counters
+            let (read, written) = counters
                 .iter()
-                .map(|(name, c)| (name.clone(), (c.sectors_read, c.sectors_written)))
-                .collect();
-            let sectors_before: HashMap<String, (u64, u64)> = before
-                .iter()
-                .map(|(name, c)| (name.clone(), (c.sectors_read, c.sectors_written)))
-                .collect();
-            let (read, written) = moved(&sectors, &sectors_before);
+                .filter_map(|(name, now)| {
+                    let was = before.get(name)?;
+                    Some((
+                        now.sectors_read.saturating_sub(was.sectors_read),
+                        now.sectors_written.saturating_sub(was.sectors_written),
+                    ))
+                })
+                .fold((0, 0), |(r, w), (dr, dw)| (r + dr, w + dw));
             system.read = per_second(read * 512);
             system.written = per_second(written * 512);
             system.disks = counters
@@ -490,7 +546,9 @@ impl Sampler {
         }
 
         match focus {
-            Some(Focus::Cpu) => system.cpu_detail = Some(self.read_cpu_detail()),
+            Some(Focus::Cpu) => {
+                system.cpu_detail = Some(self.read_cpu_detail(count_processes));
+            }
             Some(Focus::Memory) => system.memory_detail = Some(self.read_memory_detail()),
             _ => {}
         }
@@ -500,17 +558,16 @@ impl Sampler {
         system
     }
 
-    fn read_cpu_detail(&mut self) -> CpuDetail {
+    fn read_cpu_detail(&mut self, count_processes: bool) -> CpuDetail {
         let mut detail = CpuDetail::default();
         let sensor = self.cpu_sensor.get_or_insert_with(cpu_sensor);
         detail.temperature = sensor.as_ref().and_then(|sensor| millidegrees(sensor));
         let mut speeds = Vec::with_capacity(self.cpu.len());
         for cpu in 0..self.cpu.len().saturating_sub(1) {
             self.path.clear();
-            let _ = write!(
-                self.path,
-                "/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq"
-            );
+            self.path.push_str("/sys/devices/system/cpu/cpu");
+            push_u32(&mut self.path, cpu as u32);
+            self.path.push_str("/cpufreq/scaling_cur_freq");
             if read_text(&self.path, &mut self.text).is_ok()
                 && let Ok(khz) = self.text.trim().parse::<f64>()
             {
@@ -537,12 +594,14 @@ impl Sampler {
                 .and_then(|seconds| seconds.parse::<f64>().ok())
                 .map(|seconds| seconds as u64);
         }
-        detail.processes = fs::read_dir("/proc").map_or(0, |entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.file_name().as_bytes()[0].is_ascii_digit())
-                .count() as u64
-        });
+        if count_processes {
+            detail.processes = fs::read_dir("/proc").map_or(0, |entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| entry.file_name().as_bytes()[0].is_ascii_digit())
+                    .count() as u64
+            });
+        }
         detail
     }
 
@@ -593,28 +652,43 @@ impl Sampler {
             .collect()
     }
 
-    fn read_processes(&mut self, now: Instant) -> Vec<ProcessSample> {
-        let seconds = self
-            .processes_at
-            .map(|at| now.duration_since(at).as_secs_f64())
-            .filter(|s| *s > 0.0);
-        self.processes_at = Some(now);
+    fn read_processes(
+        &mut self,
+        now: Instant,
+        metrics: ProcessMetrics,
+    ) -> (Vec<ProcessSample>, u64) {
+        let seconds = elapsed_seconds(&mut self.processes_at, now);
+        let io_seconds = if metrics.disk {
+            elapsed_seconds(&mut self.io_at, now)
+        } else {
+            self.io_at = None;
+            None
+        };
+        let gpu_seconds = if metrics.gpu {
+            elapsed_seconds(&mut self.gpu_at, now)
+        } else {
+            self.gpu_at = None;
+            None
+        };
         self.generation += 1;
         let cpus = self.cpu.len().saturating_sub(1).max(1) as f64;
 
         let Ok(entries) = fs::read_dir("/proc") else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
         let mut samples = Vec::with_capacity(self.processes.len());
         let mut clients = HashSet::new();
+        let mut total_pids = 0u64;
         self.engine_use.clear();
         for entry in entries.flatten() {
-            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+            let Some(pid) = parse_pid(entry.file_name().as_bytes()) else {
                 continue;
             };
+            total_pids += 1;
+            let prefix = set_proc_pid(&mut self.path, pid);
             // Processes come and go between listing the directory and reading their files;
             // one that has gone is skipped.
-            if read_text(proc_path(&mut self.path, pid, "stat"), &mut self.stat).is_err() {
+            if read_text(proc_file(&mut self.path, prefix, "stat"), &mut self.stat).is_err() {
                 continue;
             }
             let Some(stat) = procfs::parse_stat(&self.stat) else {
@@ -630,7 +704,7 @@ impl Sampler {
                 .is_some_and(|t| t.start_time == stat.start_time);
             if !known {
                 let Some(tracked) = track(
-                    pid,
+                    prefix,
                     &stat,
                     &mut self.path,
                     &mut self.text,
@@ -651,7 +725,7 @@ impl Sampler {
                 tracked.app_settled = known;
                 let program = tracked.name.clone();
                 tracked.app = app_of(
-                    pid,
+                    prefix,
                     &program,
                     &mut self.path,
                     &mut self.text,
@@ -669,73 +743,35 @@ impl Sampler {
             };
             tracked.ticks = stat.ticks;
 
-            let memory = read_text(proc_path(&mut self.path, pid, "statm"), &mut self.text)
-                .ok()
-                .and_then(|()| procfs::parse_statm(&self.text))
-                .map_or(0, |(resident, shared)| {
-                    resident.saturating_sub(shared) * self.page_size
-                });
-
-            let disk = if tracked.io_denied {
-                None
+            let memory = if metrics.memory {
+                read_text(proc_file(&mut self.path, prefix, "statm"), &mut self.text)
+                    .ok()
+                    .and_then(|()| procfs::parse_statm(&self.text))
+                    .map_or(0, |(resident, shared)| {
+                        resident.saturating_sub(shared) * self.page_size
+                    })
             } else {
-                match read_text(proc_path(&mut self.path, pid, "io"), &mut self.text) {
-                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                        tracked.io_denied = true;
-                        None
-                    }
-                    Err(_) => None,
-                    Ok(()) => procfs::parse_io(&self.text).map(|(read, written)| {
-                        let total = read + written;
-                        let before = tracked.io.replace(total);
-                        match (before, seconds) {
-                            (Some(before), Some(s)) => {
-                                (total.saturating_sub(before) as f64 / s) as u64
-                            }
-                            _ => 0,
-                        }
-                    }),
-                }
+                0
             };
 
-            let gpu = if tracked.fds_denied {
-                None
+            let disk = if metrics.disk {
+                read_process_disk(tracked, prefix, io_seconds, &mut self.path, &mut self.text)
             } else {
-                // Staggered by pid, so each reading looks through a share of the processes.
-                let turn = !known
-                    || (self.generation + u64::from(pid)).is_multiple_of(GPU_CLIENTS_RESCANNED);
-                let rescan = turn && tracked.files_changed(pid, self.generation, &mut self.path);
-                match gpu_engines(
-                    pid,
-                    &mut tracked.gpu_fds,
-                    rescan,
-                    &mut self.path,
-                    &mut self.text,
-                    &mut clients,
-                ) {
-                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                        tracked.fds_denied = true;
-                        None
-                    }
-                    Err(_) => Some(0.0),
-                    Ok(engines) => {
-                        let mut busiest: f64 = 0.0;
-                        if let Some(s) = seconds.filter(|_| known) {
-                            for (key, &(ns, capacity)) in &engines {
-                                let before = tracked.engines.get(key).map_or(ns, |b| b.0);
-                                let share =
-                                    ns.saturating_sub(before) as f64 / (s * 1e7 * capacity as f64);
-                                busiest = busiest.max(share);
-                                if share > 0.0 {
-                                    *self.engine_use.entry(key.clone()).or_insert(0.0) += share;
-                                }
-                            }
-                        }
-                        let busiest = busiest.min(100.0);
-                        tracked.engines = engines;
-                        Some(busiest)
-                    }
-                }
+                None
+            };
+
+            let gpu = if metrics.gpu {
+                let mut ctx = GpuReadCtx {
+                    generation: self.generation,
+                    seconds: gpu_seconds,
+                    path: &mut self.path,
+                    text: &mut self.text,
+                    clients: &mut clients,
+                    engine_use: &mut self.engine_use,
+                };
+                read_process_gpu(tracked, pid, prefix, known, &mut ctx)
+            } else {
+                None
             };
 
             samples.push(ProcessSample {
@@ -757,16 +793,16 @@ impl Sampler {
 
         let generation = self.generation;
         self.processes.retain(|_, t| t.generation == generation);
-        samples
+        (samples, total_pids)
     }
 }
 
 impl Tracked {
     /// Whether the process may have opened or closed files since they were last looked
     /// through, and if so, notes that they are being looked through now.
-    fn files_changed(&mut self, pid: u32, generation: u64, path: &mut String) -> bool {
+    fn files_changed(&mut self, prefix: usize, generation: u64, path: &mut String) -> bool {
         // Kernels before 6.2 count no files here, and give 0.
-        let count = fs::metadata(proc_path(path, pid, "fd")).map_or(0, |fds| fds.len());
+        let count = fs::metadata(proc_file(path, prefix, "fd")).map_or(0, |fds| fds.len());
         let changed = count == 0
             || count != self.fd_count
             || generation - self.fds_looked >= GPU_CLIENTS_KEPT;
@@ -778,19 +814,108 @@ impl Tracked {
     }
 }
 
+fn elapsed_seconds(slot: &mut Option<Instant>, now: Instant) -> Option<f64> {
+    let seconds = slot
+        .map(|at| now.duration_since(at).as_secs_f64())
+        .filter(|s| *s > 0.0);
+    *slot = Some(now);
+    seconds
+}
+
+fn read_process_disk(
+    tracked: &mut Tracked,
+    prefix: usize,
+    seconds: Option<f64>,
+    path: &mut String,
+    text: &mut String,
+) -> Option<u64> {
+    if tracked.io_denied {
+        return None;
+    }
+    match read_text(proc_file(path, prefix, "io"), text) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            tracked.io_denied = true;
+            None
+        }
+        Err(_) => None,
+        Ok(()) => procfs::parse_io(text).map(|(read, written)| {
+            let total = read + written;
+            let before = tracked.io.replace(total);
+            match (before, seconds) {
+                (Some(before), Some(s)) => (total.saturating_sub(before) as f64 / s) as u64,
+                _ => 0,
+            }
+        }),
+    }
+}
+
+struct GpuReadCtx<'a> {
+    generation: u64,
+    seconds: Option<f64>,
+    path: &'a mut String,
+    text: &'a mut String,
+    clients: &'a mut HashSet<(String, u64)>,
+    engine_use: &'a mut HashMap<String, f64>,
+}
+
+fn read_process_gpu(
+    tracked: &mut Tracked,
+    pid: u32,
+    prefix: usize,
+    known: bool,
+    ctx: &mut GpuReadCtx<'_>,
+) -> Option<f64> {
+    if tracked.fds_denied {
+        return None;
+    }
+    // Staggered by pid, so each reading looks through a share of the processes.
+    let turn = !known || (ctx.generation + u64::from(pid)).is_multiple_of(GPU_CLIENTS_RESCANNED);
+    let rescan = turn && tracked.files_changed(prefix, ctx.generation, ctx.path);
+    match gpu_engines(
+        pid,
+        &mut tracked.gpu_fds,
+        rescan,
+        ctx.path,
+        ctx.text,
+        ctx.clients,
+    ) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            tracked.fds_denied = true;
+            None
+        }
+        Err(_) => Some(0.0),
+        Ok(engines) => {
+            let mut busiest: f64 = 0.0;
+            if let Some(s) = ctx.seconds.filter(|_| known) {
+                for (key, &(ns, capacity)) in &engines {
+                    let before = tracked.engines.get(key).map_or(ns, |b| b.0);
+                    let share = ns.saturating_sub(before) as f64 / (s * 1e7 * capacity as f64);
+                    busiest = busiest.max(share);
+                    if share > 0.0 {
+                        *ctx.engine_use.entry(key.clone()).or_insert(0.0) += share;
+                    }
+                }
+            }
+            let busiest = busiest.min(100.0);
+            tracked.engines = engines;
+            Some(busiest)
+        }
+    }
+}
+
 /// What stays the same for the life of a process, read when it is first seen.
 fn track(
-    pid: u32,
+    prefix: usize,
     stat: &procfs::Stat<'_>,
     path: &mut String,
     text: &mut String,
     bytes: &mut Vec<u8>,
     users: &mut HashMap<u32, Arc<str>>,
 ) -> Option<Tracked> {
-    read_text(proc_path(path, pid, "status"), text).ok()?;
+    read_text(proc_file(path, prefix, "status"), text).ok()?;
     let uid = procfs::parse_status_uid(text)?;
     bytes.clear();
-    if let Ok(mut file) = File::open(proc_path(path, pid, "cmdline")) {
+    if let Ok(mut file) = File::open(proc_file(path, prefix, "cmdline")) {
         file.read_to_end(bytes).ok();
     }
     let user = users
@@ -888,7 +1013,10 @@ fn add_client(
     clients: &mut HashSet<(String, u64)>,
 ) -> Option<()> {
     path.clear();
-    let _ = write!(path, "/proc/{pid}/fdinfo/{fd}");
+    path.push_str("/proc/");
+    push_u32(path, pid);
+    path.push_str("/fdinfo/");
+    push_u32(path, fd);
     read_text(&*path, text).ok()?;
     let client = procfs::parse_drm_fdinfo(text)?;
     let key = (client.pdev.to_owned(), client.id);
@@ -909,14 +1037,14 @@ fn add_client(
 /// The app a process is part of: the one its unit is named after, else the one GLib
 /// started it, or what it descends from, from.
 fn app_of(
-    pid: u32,
+    prefix: usize,
     program: &str,
     path: &mut String,
     text: &mut String,
     bytes: &mut Vec<u8>,
     apps: &mut AppIndex,
 ) -> Option<Arc<App>> {
-    if read_text(proc_path(path, pid, "cgroup"), text).is_ok()
+    if read_text(proc_file(path, prefix, "cgroup"), text).is_ok()
         && let Some(app) = procfs::cgroup_app_ids(text)
             .iter()
             .find_map(|id| apps.find(id, false))
@@ -925,7 +1053,7 @@ fn app_of(
     }
     // Only its owner, and root, may read the environment of a process.
     bytes.clear();
-    File::open(proc_path(path, pid, "environ"))
+    File::open(proc_file(path, prefix, "environ"))
         .ok()?
         .read_to_end(bytes)
         .ok()?;
@@ -1054,10 +1182,53 @@ fn read_until_short(file: &File, bytes: &mut Vec<u8>) -> io::Result<()> {
     }
 }
 
-fn proc_path<'a>(path: &'a mut String, pid: u32, file: &str) -> &'a str {
+fn push_u32(into: &mut String, mut value: u32) {
+    let mut digits = [0u8; 10];
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    for &byte in &digits[at..] {
+        into.push(char::from(byte));
+    }
+}
+
+fn parse_pid(name: &[u8]) -> Option<u32> {
+    if name.is_empty() {
+        return None;
+    }
+    let mut value = 0u32;
+    for &byte in name {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+    }
+    Some(value)
+}
+
+fn set_proc_pid(path: &mut String, pid: u32) -> usize {
     path.clear();
-    let _ = write!(path, "/proc/{pid}/{file}");
+    path.push_str("/proc/");
+    push_u32(path, pid);
+    path.push('/');
+    path.len()
+}
+
+fn proc_file<'a>(path: &'a mut String, prefix: usize, file: &str) -> &'a str {
+    path.truncate(prefix);
+    path.push_str(file);
     path
+}
+
+fn proc_path<'a>(path: &'a mut String, pid: u32, file: &str) -> &'a str {
+    let prefix = set_proc_pid(path, pid);
+    proc_file(path, prefix, file)
 }
 
 /// The bytes moved since the last reading, over the devices counted in both: one that
@@ -1348,6 +1519,7 @@ mod tests {
         let mut sampler = Sampler::new();
         let snapshot = sampler.sample(Scope {
             processes: true,
+            process_details: false,
             filesystems: true,
             focus: None,
         });
@@ -1441,5 +1613,36 @@ mod tests {
             ..Scope::default()
         };
         assert!(sampler.sample(processes).processes.is_some());
+
+        let cpu = sampler.sample(Scope {
+            processes: true,
+            focus: Some(Focus::Cpu),
+            ..Scope::default()
+        });
+        assert!(cpu.system.cpu_detail.expect("cpu detail").processes > 0);
+        let own_cpu = cpu
+            .processes
+            .expect("cpu processes")
+            .into_iter()
+            .find(|p| p.pid == std::process::id())
+            .expect("own process on cpu scope");
+        assert_eq!(own_cpu.memory, 0);
+        assert_eq!(own_cpu.disk, None);
+        assert_eq!(own_cpu.gpu, None);
+
+        let memory = sampler.sample(Scope {
+            processes: true,
+            focus: Some(Focus::Memory),
+            ..Scope::default()
+        });
+        let own_mem = memory
+            .processes
+            .expect("memory processes")
+            .into_iter()
+            .find(|p| p.pid == std::process::id())
+            .expect("own process on memory scope");
+        assert!(own_mem.memory > 0);
+        assert_eq!(own_mem.disk, None);
+        assert_eq!(own_mem.gpu, None);
     }
 }

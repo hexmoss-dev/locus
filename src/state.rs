@@ -45,6 +45,7 @@ impl PageId {
         let filesystems = matches!(self, Self::Disk(_));
         SamplerScope {
             processes,
+            process_details: details_open && has_process_selection,
             filesystems,
             focus,
         }
