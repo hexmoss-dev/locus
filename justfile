@@ -27,11 +27,11 @@ default:
 
 # Release build.
 build:
-    LOCUS_LOCALEDIR={{localedir}} cargo build --release
+    LOCUS_LOCALEDIR={{localedir}} cargo build --release --locked
 
 # Debug build.
 build-debug:
-    cargo build
+    cargo build --locked
 
 # Compile every translation catalog into target/locale for running uninstalled.
 catalogs:
@@ -39,24 +39,28 @@ catalogs:
 
 # Run the debug build uninstalled with translations from target/locale.
 run *args: catalogs
-    LOCUS_LOCALEDIR=$PWD/target/locale cargo build
+    LOCUS_LOCALEDIR=$PWD/target/locale cargo build --locked
     target/debug/{{crate}} {{args}}
 
 # Formatting, clippy, desktop entry, metainfo, and translation catalogs.
 check:
     cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
+    cargo clippy --all-targets --locked -- -D warnings
     desktop-file-validate data/{{app_id}}.desktop
     appstreamcli validate --no-net data/{{app_id}}.metainfo.xml
     for lang in $(cat po/LINGUAS); do msgfmt --check -o /dev/null po/$lang.po; done
 
 # Unit tests.
 test:
-    cargo test
+    cargo test --locked
+
+# Advisories, licenses, and sources of dependencies.
+deny:
+    cargo deny check
 
 # Benchmark reading cost against 500 spawned processes.
 bench:
-    cargo test --release bench:: -- --ignored --nocapture
+    cargo test --release --locked bench:: -- --ignored --nocapture
 
 # Regenerate po/locus.pot from Rust sources, desktop entry, and metainfo.
 pot:
