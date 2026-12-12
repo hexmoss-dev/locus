@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect x="18.80" y="5.5" width="5.4" height="53" rx="2.7" fill="#007740"/>
-  <rect x="29.30" y="5.5" width="5.4" height="53" rx="2.7" fill="#007740"/>
-  <rect x="39.80" y="5.5" width="5.4" height="53" rx="2.7" fill="#007740"/>
-  <rect x="5.5" y="18.80" width="53" height="5.4" rx="2.7" fill="#007740"/>
-  <rect x="5.5" y="29.30" width="53" height="5.4" rx="2.7" fill="#007740"/>
-  <rect x="5.5" y="39.80" width="53" height="5.4" rx="2.7" fill="#007740"/>
-  <path d="M21.87 10.00 H42.13 C49.01 10.00 54.00 14.99 54.00 21.87 V42.13 C54.00 49.01 49.01 54.00 42.13 54.00 H21.87 C14.99 54.00 10.00 49.01 10.00 42.13 V21.87 C10.00 14.99 14.99 10.00 21.87 10.00 Z" fill="#2ca562"/>
-  <path d="M18 32 H23.2 L28.2 20.5 L35.8 43.5 L40.8 32 H46" fill="none" stroke="#e2f4e7" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="18.80" y="5.5" width="5.4" height="53" rx="2.7" fill="#205d4f"/>
+  <rect x="29.30" y="5.5" width="5.4" height="53" rx="2.7" fill="#205d4f"/>
+  <rect x="39.80" y="5.5" width="5.4" height="53" rx="2.7" fill="#205d4f"/>
+  <rect x="5.5" y="18.80" width="53" height="5.4" rx="2.7" fill="#205d4f"/>
+  <rect x="5.5" y="29.30" width="53" height="5.4" rx="2.7" fill="#205d4f"/>
+  <rect x="5.5" y="39.80" width="53" height="5.4" rx="2.7" fill="#205d4f"/>
+  <path d="M21.87 10.00 H42.13 C49.01 10.00 54.00 14.99 54.00 21.87 V42.13 C54.00 49.01 49.01 54.00 42.13 54.00 H21.87 C14.99 54.00 10.00 49.01 10.00 42.13 V21.87 C10.00 14.99 14.99 10.00 21.87 10.00 Z" fill="#388873"/>
+  <path d="M18 32 H23.2 L28.2 20.5 L35.8 43.5 L40.8 32 H46" fill="none" stroke="#e6f3ef" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
