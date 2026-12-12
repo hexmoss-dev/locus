@@ -58,6 +58,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.0" date="2026-12-13">
+      <description>
+        <p>Locus now builds its interface on meridian-toolkit and meridian-desktop with a redrawn application icon and toned-down branding palette. Per-process readings collect only the fields shown on the active page, and process signals use pidfd file descriptors so a recycled PID cannot receive a signal meant for another process. Jumping to a process reveals it inside collapsed app and tree rows, the Services page refreshes while open, narrow windows keep search reachable, and the Russian and Ukrainian translations are complete.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-11-01">
       <description>
         <p>Locus is laid out anew around a sidebar. Each device now has a page of its own and a graph in the sidebar, colored by kind, with its model and live figures beside it, and graphs can reach back 1, 2 or 5 minutes. A new Services page starts, stops and restarts services and shows their logs, and a new Startup page chooses which apps start with the session and breaks down the last boot. Processes tints each value by how much it uses, can be arranged as apps, a tree or a flat list, and has a pane with the threads, open files, connections and priority of what is selected. Every page fits a window 360 pixels wide, with the sidebar sliding over the page.</p>
