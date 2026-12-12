@@ -1,82 +1,90 @@
-%define _debugsource_template %{nil}
-%define debug_package %{nil}
-
 %global app_id io.github.sachesi.locus
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
-License:        GPL-3.0-or-later
+# Own crate: GPL-3.0-or-later.
+# Statically linked dependency breakdown is installed in LICENSE.dependencies.
+License:        (0BSD OR Apache-2.0 OR MIT) AND (Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR LGPL-2.1-or-later OR MIT) AND (Apache-2.0 OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later AND ISC AND MIT AND (MIT OR Unlicense) AND Unicode-3.0 AND Zlib
 URL:            https://github.com/sachesi/locus
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
-# The crates the build needs, from the release, so that it runs without a network.
+# Offline vendored crate sources produced for each tagged release.
 Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.tar.xz
 
-BuildRequires:  cargo
-BuildRequires:  rust >= 1.92
-BuildRequires:  gcc
-BuildRequires:  blueprint-compiler
-BuildRequires:  desktop-file-utils
-BuildRequires:  gettext
-BuildRequires:  appstream
-BuildRequires:  pkgconfig(gtk4) >= 4.22
-BuildRequires:  pkgconfig(libadwaita-1) >= 1.8
+# Matches the architectures supported by the meridian runtime packages.
+ExclusiveArch:  x86_64 aarch64 riscv64
 
-Requires:       gtk4%{?_isa} >= 4.22
-Requires:       libadwaita%{?_isa} >= 1.8
+BuildRequires:  appstream
+BuildRequires:  cargo-rpm-macros >= 24
+BuildRequires:  desktop-file-utils
+BuildRequires:  gcc
+BuildRequires:  gettext
+BuildRequires:  rust >= 1.92
+BuildRequires:  pkgconfig(fontconfig)
+BuildRequires:  pkgconfig(wayland-client)
+BuildRequires:  pkgconfig(xkbcommon)
+
+# Locus runs in a meridian session and spawns meridian-picture-loader for
+# sandboxed icon decoding; ash loads libvulkan.so.1 dynamically at run time.
+Requires:       meridian
+Requires:       meridian-picture-loader%{?_isa}
+Requires:       vulkan-loader%{?_isa}
 Requires:       hicolor-icon-theme
 
 %description
-Locus is a system monitor for Wayland desktops, built with GTK 4 and
-libadwaita. It graphs the processor and each of its cores, memory and swap,
-the network, the disks and the graphics cards, and shows the room left on
-each mounted disk; it lists the running apps and processes with the share of
-the processor, the memory, the disk traffic and the graphics cards of each,
-and ends, kills, stops and continues them.
+Locus is a system monitor for Wayland desktops written in Rust. It lists
+running apps and processes with their processor, memory, disk, and GPU usage,
+and lets you end, kill, stop, continue, and adjust the priority of processes. It
+also manages system and user systemd services with log inspection, configures
+session startup apps with boot timing breakdowns, and graphs CPU, memory, disks,
+network interfaces, and GPUs.
 
-Everything is read from /proc and /sys, and processes are read only while
-their list is on screen.
+Everything except services is read from /proc and /sys, and processes are read
+only while a page that shows them is visible.
 
 %prep
 %autosetup -n %{name}-%{version} -b 1
+%cargo_prep -v vendor
+# Upstream crates occasionally ship executable source files whose #![...]
+# attributes trip brp-mangle-shebangs when copied into debugsource.
+find vendor -type f \( -name '*.rs' -o -name '*.c' -o -name '*.h' \) -perm /111 -exec chmod -x {} +
 
 %build
-export CARGO_HOME="$PWD/.cargo-home"
-export RUSTFLAGS="%{?build_rustflags}"
+# Limit concurrent thin-LTO debuginfo=2 rustc links to fit builder memory.
+# Export RPM_BUILD_NCPUS explicitly because RPM 6 expands %%{_smp_mflags} to it.
+%constrain_build -m 8192
+export RPM_BUILD_NCPUS="%{_smp_build_ncpus}"
 export LOCUS_LOCALEDIR="%{_datadir}/locale"
-%if 0%{?_cargo_target_dir:1}
-export CARGO_TARGET_DIR="%{_cargo_target_dir}"
-%endif
-cargo build --release --offline --locked
+%{cargo_build}
+
+%cargo_license_summary
+%{cargo_license} > LICENSE.dependencies
+%cargo_vendor_manifest
+chmod 0644 LICENSE.dependencies cargo-vendor.txt
 
 %install
-%if 0%{?_cargo_target_dir:1}
-target="%{_cargo_target_dir}/release"
-%else
-target="target/release"
-%endif
-install -Dpm 0755 "$target/locus" %{buildroot}%{_bindir}/locus
+install -Dpm 0755 target/rpm/locus %{buildroot}%{_bindir}/locus
 
 install -d %{buildroot}%{_datadir}/applications %{buildroot}%{_metainfodir}
-msgfmt --desktop --template=data/%{app_id}.desktop -d po \
-  -o %{buildroot}%{_datadir}/applications/%{app_id}.desktop
-msgfmt --xml --template=data/%{app_id}.metainfo.xml -d po \
-  -o %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
-install -Dpm 0644 data/%{app_id}.gschema.xml \
-  %{buildroot}%{_datadir}/glib-2.0/schemas/%{app_id}.gschema.xml
+msgfmt --desktop --template=data/%{app_id}.desktop -d po -o - \
+  | install -Dpm 0644 /dev/stdin %{buildroot}%{_datadir}/applications/%{app_id}.desktop
+msgfmt --xml --template=data/%{app_id}.metainfo.xml -d po -o - \
+  | install -Dpm 0644 /dev/stdin %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
 install -Dpm 0644 data/icons/hicolor/scalable/apps/%{app_id}.svg \
   %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
 install -Dpm 0644 data/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg \
   %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 for lang in $(cat po/LINGUAS); do
-  install -d %{buildroot}%{_datadir}/locale/$lang/LC_MESSAGES
-  msgfmt -o %{buildroot}%{_datadir}/locale/$lang/LC_MESSAGES/%{name}.mo po/$lang.po
+  msgfmt -o - po/$lang.po \
+    | install -Dpm 0644 /dev/stdin %{buildroot}%{_datadir}/locale/$lang/LC_MESSAGES/%{name}.mo
 done
 %find_lang %{name}
+# Clear inherited setgid or default ACL bits on staged directories.
+find %{buildroot} -type d -exec chmod 00755 {} +
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
@@ -85,12 +93,17 @@ test -x %{buildroot}%{_bindir}/locus
 
 %files -f %{name}.lang
 %license LICENSE
+%license LICENSE.dependencies
+%license cargo-vendor.txt
 %doc README.md
 %{_bindir}/locus
 %{_datadir}/applications/%{app_id}.desktop
 %{_metainfodir}/%{app_id}.metainfo.xml
-%{_datadir}/glib-2.0/schemas/%{app_id}.gschema.xml
 %{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Sat Dec 12 2026 sachesi <xsachesi@pm.me> - 0.2.0-1
+- Build with cargo-rpm-macros against meridian-toolkit and meridian-desktop
+- Bundle dependency license summary and vendored crate manifest
+- Require meridian, meridian-picture-loader, and vulkan-loader at runtime
