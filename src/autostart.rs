@@ -24,14 +24,11 @@ pub struct Entry {
     path: PathBuf,
 }
 
-fn user_config_dir() -> PathBuf {
-    if let Some(dir) = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    env::var_os("HOME")
+fn user_config_dir() -> Option<PathBuf> {
+    env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join(".config")
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
 }
 
 fn system_config_dirs() -> Vec<PathBuf> {
@@ -48,14 +45,11 @@ fn system_config_dirs() -> Vec<PathBuf> {
     }
 }
 
-fn user_data_dir() -> PathBuf {
-    if let Some(dir) = env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    env::var_os("HOME")
+fn user_data_dir() -> Option<PathBuf> {
+    env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join(".local/share")
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
 }
 
 fn system_data_dirs() -> Vec<PathBuf> {
@@ -75,8 +69,8 @@ fn system_data_dirs() -> Vec<PathBuf> {
     }
 }
 
-fn user_folder() -> PathBuf {
-    user_config_dir().join("autostart")
+fn user_folder() -> Option<PathBuf> {
+    Some(user_config_dir()?.join("autostart"))
 }
 
 /// The system folders, the least preferred first, as later ones take over from earlier ones.
@@ -100,17 +94,19 @@ pub fn list() -> Vec<Entry> {
                 .collect()
         })
         .unwrap_or_default();
-    let mut entries = gather(&system_folders(), &user_folder(), &desktops);
+    let mut entries = gather(&system_folders(), user_folder().as_deref(), &desktops);
     entries.sort_by_key(|entry| entry.name.to_lowercase());
     entries
 }
 
-fn gather(system: &[PathBuf], user: &Path, desktops: &[String]) -> Vec<Entry> {
+fn gather(system: &[PathBuf], user: Option<&Path>, desktops: &[String]) -> Vec<Entry> {
     let mut found: BTreeMap<String, Entry> = BTreeMap::new();
     for folder in system {
         read_folder(folder, false, desktops, &mut found);
     }
-    read_folder(user, true, desktops, &mut found);
+    if let Some(user) = user {
+        read_folder(user, true, desktops, &mut found);
+    }
     found.into_values().collect()
 }
 
@@ -184,7 +180,13 @@ fn applies_to(only: &[String], not: &[String], desktops: &[String]) -> bool {
 
 /// Has the app start with the session, or not, in the user's folder.
 pub fn set_enabled(entry: &Entry, enabled: bool) -> io::Result<()> {
-    set_enabled_in(entry, enabled, &user_folder())
+    let folder = user_folder().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "HOME or XDG_CONFIG_HOME is not set",
+        )
+    })?;
+    set_enabled_in(entry, enabled, &folder)
 }
 
 fn set_enabled_in(entry: &Entry, enabled: bool, user: &Path) -> io::Result<()> {
@@ -198,7 +200,13 @@ fn set_enabled_in(entry: &Entry, enabled: bool, user: &Path) -> io::Result<()> {
 
 /// Has an installed app start with the session, by the name of its desktop file.
 pub fn add(desktop_id: &str) -> io::Result<()> {
-    let mut folders = vec![user_data_dir()];
+    let user = user_folder().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "HOME or XDG_CONFIG_HOME is not set",
+        )
+    })?;
+    let mut folders: Vec<PathBuf> = user_data_dir().into_iter().collect();
     folders.extend(system_data_dirs());
     let source = folders
         .iter()
@@ -211,11 +219,7 @@ pub fn add(desktop_id: &str) -> io::Result<()> {
         ));
     };
     let file = KeyFile::load(&source)?;
-    save(
-        &file,
-        &user_folder(),
-        desktop_id.trim_end_matches(".desktop"),
-    )
+    save(&file, &user, desktop_id.trim_end_matches(".desktop"))
 }
 
 fn save(file: &KeyFile, folder: &Path, id: &str) -> io::Result<()> {
@@ -268,7 +272,7 @@ mod tests {
         write(&system, "agent", "Name=Agent");
         write(&user, "tray", "Name=Tray\nHidden=true");
         write(&user, "mine", "Name=Mine");
-        let entries = gather(&[system], &user, &[]);
+        let entries = gather(&[system], Some(&user), &[]);
         let tray = entries.iter().find(|entry| entry.id == "tray").unwrap();
         assert!(!tray.enabled && tray.in_user_folder && tray.in_system_folder);
         let agent = entries.iter().find(|entry| entry.id == "agent").unwrap();
@@ -282,9 +286,9 @@ mod tests {
     fn turning_one_off_copies_it_and_leaves_the_system_folder_alone() {
         let (system, user, root) = folders();
         write(&system, "tray", "Name=Tray");
-        let entries = gather(std::slice::from_ref(&system), &user, &[]);
+        let entries = gather(std::slice::from_ref(&system), Some(&user), &[]);
         set_enabled_in(&entries[0], false, &user).unwrap();
-        let entries = gather(std::slice::from_ref(&system), &user, &[]);
+        let entries = gather(std::slice::from_ref(&system), Some(&user), &[]);
         assert!(!entries[0].enabled && entries[0].in_user_folder);
         assert!(
             !fs::read_to_string(system.join("tray.desktop"))
@@ -292,7 +296,7 @@ mod tests {
                 .contains("Hidden")
         );
         set_enabled_in(&entries[0], true, &user).unwrap();
-        assert!(gather(&[system], &user, &[])[0].enabled);
+        assert!(gather(&[system], Some(&user), &[])[0].enabled);
         fs::remove_dir_all(root).unwrap();
     }
 

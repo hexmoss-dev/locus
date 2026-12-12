@@ -38,7 +38,7 @@ pub fn dialog(settings: &Settings) -> View<Message> {
                 gettext("Performance Interval"),
                 &interval_labels,
                 res_idx,
-                |idx| Message::SetResourcesInterval(INTERVALS[idx]),
+                |idx| Message::SetResourcesInterval(INTERVALS.get(idx).copied().unwrap_or(2)),
             )
             .subtitle(gettext("Seconds between updates on performance pages")),
         ),
@@ -47,7 +47,7 @@ pub fn dialog(settings: &Settings) -> View<Message> {
                 gettext("Processes Interval"),
                 &interval_labels,
                 proc_idx,
-                |idx| Message::SetProcessesInterval(INTERVALS[idx]),
+                |idx| Message::SetProcessesInterval(INTERVALS.get(idx).copied().unwrap_or(2)),
             )
             .subtitle(gettext("Seconds between updates on the Processes page")),
         ),

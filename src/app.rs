@@ -5,7 +5,7 @@ use crate::autostart;
 use crate::format;
 use crate::process_details;
 use crate::sampler::{self, BASELINE, ProcessSample, Sampler, Snapshot, System};
-use crate::settings::Settings;
+use crate::settings::{ProcessArrangement, Settings};
 use crate::state::{
     AddAppEntry, ConfirmAction, DetailsTab, FullLogModal, History, Message, PageId, ProcessRow,
     ProcessRowKey, ProcessSort, ProcessSortColumn, ServiceFilter, ServiceRow, ServiceSort,
@@ -22,7 +22,13 @@ use meridian_toolkit::{
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const SERVICES_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+
+fn services_due_at(refreshed_at: Option<Instant>, now: Instant) -> bool {
+    refreshed_at.is_none_or(|at| now.saturating_duration_since(at) >= SERVICES_REFRESH_INTERVAL)
+}
 
 pub struct LocusApp {
     sender: Sender<Message>,
@@ -71,6 +77,7 @@ pub struct LocusApp {
     service_visible: Vec<ServiceRow>,
     selected_service: Option<String>,
     services_loading: bool,
+    services_refreshed_at: Option<Instant>,
     services_error: Option<String>,
     service_details_cache: Option<(String, ServiceDetails)>,
     service_log_snippet: String,
@@ -142,6 +149,7 @@ impl LocusApp {
             service_visible: Vec::new(),
             selected_service: None,
             services_loading: false,
+            services_refreshed_at: None,
             services_error: None,
             service_details_cache: None,
             service_log_snippet: String::new(),
@@ -244,11 +252,16 @@ impl LocusApp {
         }));
     }
 
+    fn services_due(&self) -> bool {
+        services_due_at(self.services_refreshed_at, Instant::now())
+    }
+
     fn refresh_services(&mut self) {
         if !self.systemd_available {
             return;
         }
         self.services_loading = true;
+        self.services_refreshed_at = Some(Instant::now());
         let scope = self.service_scope;
         self.services_task = Some(self.sender.spawn_blocking(move || {
             let result = systemd::list_services(scope).map(|states| {
@@ -357,6 +370,55 @@ impl LocusApp {
         }]
     }
 
+    fn reveal_pid(&mut self, pid: u32) -> ProcessRowKey {
+        if !self.process_search_query.is_empty() {
+            self.process_search_query.clear();
+            self.process_search_open = false;
+        }
+        match self.settings.arrangement {
+            ProcessArrangement::All => ProcessRowKey::Pid(pid),
+            ProcessArrangement::Apps => {
+                let Some(app_id) = self
+                    .processes
+                    .iter()
+                    .find(|p| p.pid == pid)
+                    .and_then(|p| p.app.as_ref().map(|a| Arc::clone(&a.id)))
+                else {
+                    return ProcessRowKey::Pid(pid);
+                };
+                let members = self
+                    .processes
+                    .iter()
+                    .filter(|p| {
+                        (self.settings.show_all_processes || p.uid == self.my_uid)
+                            && p.app.as_ref().is_some_and(|a| a.id == app_id)
+                    })
+                    .count();
+                let group_key = ProcessRowKey::App(app_id);
+                if members > 1 {
+                    self.process_expanded.insert(group_key);
+                    ProcessRowKey::Pid(pid)
+                } else {
+                    group_key
+                }
+            }
+            ProcessArrangement::Tree => {
+                let by_pid: HashMap<u32, u32> =
+                    self.processes.iter().map(|p| (p.pid, p.ppid)).collect();
+                let mut seen = HashSet::from([pid]);
+                let mut current = pid;
+                while let Some(&parent) = by_pid.get(&current) {
+                    if !seen.insert(parent) || !by_pid.contains_key(&parent) {
+                        break;
+                    }
+                    self.process_expanded.insert(ProcessRowKey::Pid(parent));
+                    current = parent;
+                }
+                ProcessRowKey::Pid(pid)
+            }
+        }
+    }
+
     fn selected_process_row(&self) -> Option<&ProcessRow> {
         let key = self.selected_process.as_ref()?;
         self.process_rows.iter().find(|r| &r.key == key)
@@ -437,7 +499,7 @@ impl LocusApp {
                 }
                 self.active_page = page.clone();
                 match page {
-                    PageId::Services if self.service_rows.is_empty() => {
+                    PageId::Services if self.service_rows.is_empty() || self.services_due() => {
                         self.refresh_services();
                     }
                     PageId::Startup if !self.startup_loaded => {
@@ -454,6 +516,14 @@ impl LocusApp {
             }
             Message::Tick => {
                 self.trigger_sample();
+                if self.active_page == PageId::Services
+                    && !self.suspended
+                    && !self.services_loading
+                    && self.services_due()
+                {
+                    self.refresh_services();
+                    self.refresh_service_details();
+                }
                 false
             }
             Message::WindowChanged(geom) => {
@@ -640,8 +710,10 @@ impl LocusApp {
             }
             Message::JumpToPid(pid) => {
                 self.active_page = PageId::Processes;
-                self.selected_process = Some(ProcessRowKey::Pid(pid));
+                let key = self.reveal_pid(pid);
+                self.selected_process = Some(key);
                 self.details_open = true;
+                self.process_table_hovered = false;
                 self.rebuild_process_rows();
                 self.refresh_process_details();
                 true
@@ -1308,5 +1380,85 @@ mod tests {
         ));
         assert!(driver.with(|app| app.process_rows.is_empty()));
         assert!(driver.shows("No Matching Processes"));
+    }
+
+    #[test]
+    fn jump_to_pid_reveals_app_and_tree_rows() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new(sender, Settings::default())
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.process_rows.is_empty())
+        });
+        let single_app = Arc::new(sampler::App {
+            id: Arc::from("org.example.Solo"),
+            name: Arc::from("Solo"),
+            icon: None,
+        });
+        let multi_app = Arc::new(sampler::App {
+            id: Arc::from("org.example.Browser"),
+            name: Arc::from("Browser"),
+            icon: None,
+        });
+        let make =
+            |pid: u32, ppid: u32, name: &str, app: Option<Arc<sampler::App>>| ProcessSample {
+                pid,
+                ppid,
+                start_time: 100,
+                app,
+                name: Arc::from(name),
+                command: Arc::from(name),
+                uid: 1000,
+                user: Arc::from("alice"),
+                cpu: 5.0,
+                memory: 1024,
+                disk: None,
+                gpu: None,
+                stopped: false,
+            };
+        let samples = vec![
+            make(10, 1, "solo", Some(single_app)),
+            make(20, 1, "browser-main", Some(Arc::clone(&multi_app))),
+            make(21, 20, "browser-tab", Some(multi_app)),
+            make(30, 1, "parent", None),
+            make(31, 30, "child", None),
+        ];
+        driver.send(Message::SnapshotArrived(Box::new(Snapshot {
+            system: System::default(),
+            processes: Some(samples),
+            unmeasured: false,
+        })));
+
+        // Single-process app in Apps mode selects the App row itself.
+        driver.send(Message::ProcessSearchChanged("unrelated".to_owned()));
+        driver.send(Message::JumpToPid(10));
+        assert!(driver.with(|app| app.selected_process_row().is_some()));
+
+        // Multi-process collapsed app in Apps mode expands the app and selects the PID row.
+        driver.send(Message::JumpToPid(21));
+        assert!(driver.with(|app| {
+            app.selected_process_row()
+                .is_some_and(|row| row.pid == Some(21))
+        }));
+
+        // Nested process in Tree mode expands its ancestors and selects the child PID row.
+        driver.send(Message::SetArrangement(ProcessArrangement::Tree));
+        driver.send(Message::JumpToPid(31));
+        assert!(driver.with(|app| {
+            app.selected_process_row()
+                .is_some_and(|row| row.pid == Some(31))
+        }));
+    }
+
+    #[test]
+    fn services_refresh_cadence_respects_five_second_limit() {
+        let now = Instant::now();
+        assert!(services_due_at(None, now));
+        assert!(!services_due_at(Some(now), now));
+        assert!(!services_due_at(
+            Some(now),
+            now + SERVICES_REFRESH_INTERVAL - Duration::from_millis(1),
+        ));
+        assert!(services_due_at(Some(now), now + SERVICES_REFRESH_INTERVAL));
     }
 }
