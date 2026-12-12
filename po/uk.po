@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: locus 0.2.0\n"
 "Report-Msgid-Bugs-To: https://github.com/sachesi/locus/issues\n"
-"POT-Creation-Date: 2026-12-11 18:41+0200\n"
+"POT-Creation-Date: 2026-12-12 21:22+0200\n"
 "PO-Revision-Date: 2026-12-11 22:20+0200\n"
 "Last-Translator: sachesi <xsachesi@pm.me>\n"
 "Language-Team: Ukrainian\n"
@@ -188,143 +188,143 @@ msgstr ""
 "пам’яті та підкачки, мережі, дисків і відеокарт; вільне місце на кожному "
 "підключеному диску."
 
-#: src/app.rs:328
+#: src/app.rs:341
 #, no-c-format
 msgid "Cannot signal {name}: permission denied"
 msgstr "Не вдалося надіслати сигнал «{name}»: відмовлено в доступі"
 
-#: src/app.rs:330
+#: src/app.rs:343
 #, no-c-format
 msgid "{name} is no longer running"
 msgstr "«{name}» уже не працює"
 
-#: src/app.rs:333
+#: src/app.rs:346
 #, no-c-format
 msgid "Killed {name}"
 msgstr "Примусово завершено «{name}»"
 
-#: src/app.rs:334
+#: src/app.rs:347
 #, no-c-format
 msgid "Ended {name}"
 msgstr "Завершено «{name}»"
 
-#: src/app.rs:335
+#: src/app.rs:348
 #, no-c-format
 msgid "Stopped {name}"
 msgstr "Зупинено «{name}»"
 
-#: src/app.rs:336
+#: src/app.rs:349
 #, no-c-format
 msgid "Continued {name}"
 msgstr "Продовжено «{name}»"
 
-#: src/app.rs:337
+#: src/app.rs:350
 #, no-c-format
 msgid "Signaled {name}"
 msgstr "Надіслано сигнал «{name}»"
 
-#: src/app.rs:346 src/main.rs:54
+#: src/app.rs:359 src/main.rs:54
 #, no-c-format
 msgid "Search Processes or Services"
 msgstr "Пошук процесів або служб"
 
-#: src/app.rs:348
+#: src/app.rs:361
 #, no-c-format
 msgid "Search Processes"
 msgstr "Пошук процесів"
 
-#: src/app.rs:351 src/main.rs:50
+#: src/app.rs:364 src/main.rs:50
 #, no-c-format
 msgid "Navigation"
 msgstr "Навігація"
 
-#: src/app.rs:353 src/main.rs:52
+#: src/app.rs:366 src/main.rs:52
 #, no-c-format
 msgid "Switch Pages"
 msgstr "Перемикання сторінок"
 
-#: src/app.rs:355 src/app.rs:1169 src/main.rs:57 src/ui/preferences.rs:89
+#: src/app.rs:368 src/app.rs:1241 src/main.rs:57 src/ui/preferences.rs:89
 #, no-c-format
 msgid "Preferences"
 msgstr "Налаштування"
 
-#: src/app.rs:400
+#: src/app.rs:462
 #, no-c-format
 msgid "Kill Process?"
 msgstr "Примусово завершити процес?"
 
-#: src/app.rs:401
+#: src/app.rs:463
 #, no-c-format
 msgid "Forcefully killing {name} may lose unsaved work."
 msgstr ""
 "Примусове завершення «{name}» може призвести до втрати незбережених даних."
 
-#: src/app.rs:403 src/ui/details.rs:109
+#: src/app.rs:465 src/ui/details.rs:109
 #, no-c-format
 msgid "Kill"
 msgstr "Убити"
 
-#: src/app.rs:407
+#: src/app.rs:469
 #, no-c-format
 msgid "End Process?"
 msgstr "Завершити процес?"
 
-#: src/app.rs:408
+#: src/app.rs:470
 #, no-c-format
 msgid "Send a termination signal to {name}?"
 msgstr "Надіслати сигнал завершення процесу «{name}»?"
 
-#: src/app.rs:409 src/ui/details.rs:99
+#: src/app.rs:471 src/ui/details.rs:99
 #, no-c-format
 msgid "End"
 msgstr "Завершити"
 
-#: src/app.rs:414 src/app.rs:423
+#: src/app.rs:476 src/app.rs:485
 #, no-c-format
 msgid "Cancel"
 msgstr "Скасувати"
 
-#: src/app.rs:418
+#: src/app.rs:480
 #, no-c-format
 msgid "Remove Startup App?"
 msgstr "Прибрати програму з автозапуску?"
 
-#: src/app.rs:420
+#: src/app.rs:482
 #, no-c-format
 msgid "{name} will no longer start automatically with your session."
 msgstr "«{name}» більше не запускатиметься автоматично разом із сеансом."
 
-#: src/app.rs:425 src/ui/startup.rs:121
+#: src/app.rs:487 src/ui/startup.rs:121
 #, no-c-format
 msgid "Remove"
 msgstr "Прибрати"
 
-#: src/app.rs:666
+#: src/app.rs:738
 #, no-c-format
 msgid "Priority updated"
 msgstr "Пріоритет оновлено"
 
-#: src/app.rs:669
+#: src/app.rs:741
 #, no-c-format
 msgid "Permission denied changing priority"
 msgstr "Відмовлено в доступі для зміни пріоритету"
 
-#: src/app.rs:682
+#: src/app.rs:754
 #, no-c-format
 msgid "Scheduling policy updated"
 msgstr "Політику планування оновлено"
 
-#: src/app.rs:685
+#: src/app.rs:757
 #, no-c-format
 msgid "Permission denied changing scheduling policy"
 msgstr "Відмовлено в доступі для зміни політики планування"
 
-#: src/app.rs:827
+#: src/app.rs:899
 #, no-c-format
 msgid "Updated service"
 msgstr "Службу оновлено"
 
-#: src/app.rs:847
+#: src/app.rs:919
 #, no-c-format
 msgid "No log entries found."
 msgstr "Записів журналу не знайдено."
@@ -461,7 +461,7 @@ msgid "Continue"
 msgstr "Продовжити"
 
 #: src/ui/details.rs:89 src/ui/details.rs:408 src/ui/processes.rs:361
-#: src/ui/services.rs:335
+#: src/ui/services.rs:337
 #, no-c-format
 msgid "Stop"
 msgstr "Зупинити"
@@ -474,7 +474,7 @@ msgstr "ЦП"
 
 #: src/ui/details.rs:176 src/ui/details.rs:466 src/ui/performance.rs:186
 #: src/ui/performance.rs:286 src/ui/performance.rs:614 src/ui/processes.rs:175
-#: src/ui/processes.rs:180 src/ui/services.rs:206 src/ui/sidebar.rs:73
+#: src/ui/processes.rs:180 src/ui/services.rs:208 src/ui/sidebar.rs:73
 #, no-c-format
 msgid "Memory"
 msgstr "Пам’ять"
@@ -490,7 +490,7 @@ msgstr "PID"
 msgid "Processes"
 msgstr "Процеси"
 
-#: src/ui/details.rs:198 src/ui/services.rs:132 src/ui/services.rs:147
+#: src/ui/details.rs:198 src/ui/services.rs:130 src/ui/services.rs:148
 #, no-c-format
 msgid "User"
 msgstr "Користувач"
@@ -610,7 +610,7 @@ msgstr "Очікування тайм-ауту"
 msgid "Close wait"
 msgstr "Очікування закриття"
 
-#: src/ui/details.rs:354 src/ui/details.rs:449 src/ui/services.rs:197
+#: src/ui/details.rs:354 src/ui/details.rs:449 src/ui/services.rs:199
 #, no-c-format
 msgid "State"
 msgstr "Стан"
@@ -625,12 +625,12 @@ msgstr "Службу не вибрано"
 msgid "Select a service to view its status and logs"
 msgstr "Виберіть службу, щоб переглянути її стан і журнали"
 
-#: src/ui/details.rs:399 src/ui/services.rs:330
+#: src/ui/details.rs:399 src/ui/services.rs:332
 #, no-c-format
 msgid "Restart"
 msgstr "Перезапустити"
 
-#: src/ui/details.rs:419 src/ui/services.rs:342
+#: src/ui/details.rs:419 src/ui/services.rs:344
 #, no-c-format
 msgid "Start"
 msgstr "Запустити"
@@ -645,7 +645,7 @@ msgstr "Вимкнути"
 msgid "Enable"
 msgstr "Увімкнути"
 
-#: src/ui/details.rs:451 src/ui/services.rs:201 src/ui/sidebar.rs:42
+#: src/ui/details.rs:451 src/ui/services.rs:203 src/ui/sidebar.rs:42
 #: src/ui/startup.rs:161
 #, no-c-format
 msgid "Startup"
@@ -671,7 +671,7 @@ msgstr "Файл юніта"
 msgid "No recent log entries"
 msgstr "Немає нещодавніх записів журналу"
 
-#: src/ui/details.rs:494 src/ui/services.rs:364
+#: src/ui/details.rs:494 src/ui/services.rs:366
 #, no-c-format
 msgid "View Full Log…"
 msgstr "Повний журнал…"
@@ -752,7 +752,7 @@ msgstr "Час роботи"
 
 #: src/ui/performance.rs:141 src/ui/performance.rs:266
 #: src/ui/performance.rs:404 src/ui/performance.rs:546
-#: src/ui/performance.rs:670 src/ui/processes.rs:347 src/ui/services.rs:325
+#: src/ui/performance.rs:670 src/ui/processes.rs:347 src/ui/services.rs:327
 #, no-c-format
 msgid "Details"
 msgstr "Подробиці"
@@ -1169,13 +1169,13 @@ msgstr "Спробуйте скинути фільтр або пошуковий
 msgid "Services"
 msgstr "Служби"
 
-#: src/ui/services.rs:132 src/ui/services.rs:146 src/ui/sidebar.rs:196
+#: src/ui/services.rs:130 src/ui/services.rs:147 src/ui/sidebar.rs:196
 #: src/ui/startup.rs:69 src/ui/startup.rs:106
 #, no-c-format
 msgid "System"
 msgstr "Система"
 
-#: src/ui/services.rs:163
+#: src/ui/services.rs:165
 #, no-c-format
 msgid "{n} service failed"
 msgid_plural "{n} services failed"
@@ -1183,37 +1183,37 @@ msgstr[0] "Збій {n} служби"
 msgstr[1] "Збій {n} служб"
 msgstr[2] "Збій {n} служб"
 
-#: src/ui/services.rs:171
+#: src/ui/services.rs:173
 #, no-c-format
 msgid "Show Failed"
 msgstr "Показати зі збоєм"
 
-#: src/ui/services.rs:180
+#: src/ui/services.rs:182
 #, no-c-format
 msgid "Filter services by unit or description…"
 msgstr "Фільтр служб за юнітом або описом…"
 
-#: src/ui/services.rs:196
+#: src/ui/services.rs:198
 #, no-c-format
 msgid "Service"
 msgstr "Служба"
 
-#: src/ui/services.rs:351
+#: src/ui/services.rs:353
 #, no-c-format
 msgid "Disable at Boot"
 msgstr "Вимкнути автозапуск"
 
-#: src/ui/services.rs:356
+#: src/ui/services.rs:358
 #, no-c-format
 msgid "Enable at Boot"
 msgstr "Увімкнути автозапуск"
 
-#: src/ui/services.rs:368
+#: src/ui/services.rs:370
 #, no-c-format
 msgid "Copy Unit Name"
 msgstr "Копіювати назву юніта"
 
-#: src/ui/services.rs:369
+#: src/ui/services.rs:371
 #, no-c-format
 msgid "Unit name copied"
 msgstr "Назву юніта скопійовано"
