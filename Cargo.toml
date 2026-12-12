@@ -9,7 +9,7 @@ repository = "https://github.com/sachesi/locus"
 readme = "README.md"
 
 [dependencies]
-gettext-rs = { version = "0.8.0", features = ["gettext-system"] }
+gettext-rs = { version = "0.9.0", features = ["gettext-system"] }
 libc = "0.2"
 meridian-desktop = "0.2.0"
 meridian-toolkit = "0.2.0"
