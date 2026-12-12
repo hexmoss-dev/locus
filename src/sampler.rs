@@ -179,7 +179,7 @@ pub struct App {
     /// The desktop file's name.
     pub id: Arc<str>,
     pub name: Arc<str>,
-    /// Its icon, in the form `gio::Icon::for_string` takes.
+    /// Icon name or path from the desktop entry's `Icon` key.
     pub icon: Option<Arc<str>>,
 }
 
@@ -1034,8 +1034,8 @@ fn add_client(
     Some(())
 }
 
-/// The app a process is part of: the one its unit is named after, else the one GLib
-/// started it, or what it descends from, from.
+/// The app a process is part of: the one its unit is named after, else the desktop file
+/// recorded in `GIO_LAUNCHED_DESKTOP_FILE`.
 fn app_of(
     prefix: usize,
     program: &str,

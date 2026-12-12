@@ -123,9 +123,7 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
 
     let mut page = Page::new(content)
         .key("services")
-        .title(gettext("Services"))
-        .action(filter_dd)
-        .action(search_btn);
+        .title(gettext("Services"));
 
     let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
@@ -137,10 +135,13 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
             })
         });
         pinned_items.push(
-            switcher
+            meridian_toolkit::row![switcher, filter_dd]
+                .spacing(8.0)
                 .align(Align::Center, Align::Center)
-                .margin(Insets::xy(12.0, 4.0)),
+                .margin(Insets::xy(12.0, 4.0))
+                .into(),
         );
+        page = page.action(search_btn);
     } else {
         for (idx, (name, sc)) in [
             (gettext("System"), ServiceScope::System),
@@ -157,6 +158,7 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
             };
             page = page.leading(view);
         }
+        page = page.action(filter_dd).action(search_btn);
     }
     if failed > 0 && props.filter != ServiceFilter::Failed {
         let msg = ngettext(

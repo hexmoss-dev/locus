@@ -422,7 +422,7 @@ pub fn environment_variable<'a>(environ: &'a [u8], name: &str) -> Option<&'a str
         .and_then(|value| std::str::from_utf8(value).ok())
 }
 
-/// The desktop file GLib launched the process, or an ancestor of it, from.
+/// The desktop file recorded in `GIO_LAUNCHED_DESKTOP_FILE` for the process or an ancestor.
 pub fn launched_desktop_file(environ: &[u8]) -> Option<&str> {
     environment_variable(environ, "GIO_LAUNCHED_DESKTOP_FILE").filter(|path| !path.is_empty())
 }
@@ -618,23 +618,23 @@ mod tests {
     #[test]
     fn apps_by_the_units_desktops_start_them_in() {
         let scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
-                     app-gnome-org.gnome.TextEditor-4242.scope\n";
+                     app-launcher-org.example.TextEditor-4242.scope\n";
         assert_eq!(
             cgroup_app_ids(scope),
-            ["gnome-org.gnome.TextEditor", "org.gnome.TextEditor"]
+            ["launcher-org.example.TextEditor", "org.example.TextEditor"]
         );
         let flatpak = "0::/user.slice/app-flatpak-org.mozilla.firefox-1234.scope\n";
         assert_eq!(cgroup_app_ids(flatpak)[1], "org.mozilla.firefox");
         let escaped = "0::/app.slice/app-org.example.Two\\x2dWords@autostart.service\n";
         assert_eq!(cgroup_app_ids(escaped), ["org.example.Two-Words"]);
-        let activated = "0::/app.slice/dbus-:1.2-org.gnome.Nautilus@0.service\n";
-        assert_eq!(cgroup_app_ids(activated), ["org.gnome.Nautilus"]);
+        let activated = "0::/app.slice/dbus-:1.2-org.example.Files@0.service\n";
+        assert_eq!(cgroup_app_ids(activated), ["org.example.Files"]);
         assert!(cgroup_app_ids("0::/system.slice/sshd.service\n").is_empty());
         assert!(cgroup_app_ids("0::/user.slice/user-1000.slice/session-2.scope\n").is_empty());
     }
 
     #[test]
-    fn desktop_file_glib_launched_from() {
+    fn desktop_file_from_launch_env() {
         let environ = b"HOME=/home/me\0GIO_LAUNCHED_DESKTOP_FILE=/usr/share/applications/foot.desktop\0GIO_LAUNCHED_DESKTOP_FILE_PID=12\0";
         assert_eq!(
             launched_desktop_file(environ),
@@ -678,10 +678,10 @@ mod tests {
 
     #[test]
     fn name_from_the_command_line_when_comm_is_cut_short() {
-        let cmdline = b"/usr/libexec/gnome-software-service\0--flag\0";
+        let cmdline = b"/usr/libexec/example-software-service\0--flag\0";
         assert_eq!(
-            display_name("gnome-software-", cmdline),
-            "gnome-software-service"
+            display_name("example-softwar", cmdline),
+            "example-software-service"
         );
     }
 

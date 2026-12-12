@@ -96,21 +96,18 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn path() -> PathBuf {
+    pub fn path() -> Option<PathBuf> {
         let base = env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("/tmp"))
-                    .join(".config")
-            });
-        base.join(config::APP_ID).join("settings.conf")
+            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+        Some(base.join(config::APP_ID).join("settings.conf"))
     }
 
     pub fn load() -> Self {
-        Self::load_from(&Self::path())
+        Self::path()
+            .map(|path| Self::load_from(&path))
+            .unwrap_or_default()
     }
 
     pub fn load_from(path: &Path) -> Self {
@@ -149,7 +146,9 @@ impl Settings {
     }
 
     pub fn save(&self) {
-        self.save_to(&Self::path());
+        if let Some(path) = Self::path() {
+            self.save_to(&path);
+        }
     }
 
     pub fn save_to(&self, path: &Path) {
