@@ -6,9 +6,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: locus 0.2.0\n"
+"Project-Id-Version: locus 0.3.0\n"
 "Report-Msgid-Bugs-To: https://github.com/sachesi/locus/issues\n"
-"POT-Creation-Date: 2026-12-12 21:22+0200\n"
+"POT-Creation-Date: 2026-12-13 01:16+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -111,6 +111,18 @@ msgstr ""
 
 #: data/io.github.sachesi.locus.metainfo.xml:63
 msgid ""
+"Locus now builds its interface on meridian-toolkit and meridian-desktop with "
+"a redrawn application icon and toned-down branding palette. Per-process "
+"readings collect only the fields shown on the active page, and process "
+"signals use pidfd file descriptors so a recycled PID cannot receive a signal "
+"meant for another process. Jumping to a process reveals it inside collapsed "
+"app and tree rows, the Services page refreshes while open, narrow windows "
+"keep search reachable, and the Russian and Ukrainian translations are "
+"complete."
+msgstr ""
+
+#: data/io.github.sachesi.locus.metainfo.xml:68
+msgid ""
 "Locus is laid out anew around a sidebar. Each device now has a page of its "
 "own and a graph in the sidebar, colored by kind, with its model and live "
 "figures beside it, and graphs can reach back 1, 2 or 5 minutes. A new "
@@ -122,7 +134,7 @@ msgid ""
 "window 360 pixels wide, with the sidebar sliding over the page."
 msgstr ""
 
-#: data/io.github.sachesi.locus.metainfo.xml:68
+#: data/io.github.sachesi.locus.metainfo.xml:73
 msgid ""
 "Locus does much less work to stay open. Reading the processes costs a "
 "fraction of what it did, file systems are read only while their page is "
@@ -134,7 +146,7 @@ msgid ""
 "updates to show it in the GPU column."
 msgstr ""
 
-#: data/io.github.sachesi.locus.metainfo.xml:73
+#: data/io.github.sachesi.locus.metainfo.xml:78
 msgid ""
 "The first release: running apps and processes with their processor, memory, "
 "disk and graphics card use, which can be ended, killed, stopped and "

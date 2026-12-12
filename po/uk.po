@@ -4,10 +4,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: locus 0.2.0\n"
+"Project-Id-Version: locus 0.3.0\n"
 "Report-Msgid-Bugs-To: https://github.com/sachesi/locus/issues\n"
-"POT-Creation-Date: 2026-12-12 21:22+0200\n"
-"PO-Revision-Date: 2026-12-11 22:20+0200\n"
+"POT-Creation-Date: 2026-12-13 01:16+0200\n"
+"PO-Revision-Date: 2026-12-13 01:17+0200\n"
 "Last-Translator: sachesi <xsachesi@pm.me>\n"
 "Language-Team: Ukrainian\n"
 "Language: uk\n"
@@ -131,6 +131,26 @@ msgstr "sachesi"
 
 #: data/io.github.sachesi.locus.metainfo.xml:63
 msgid ""
+"Locus now builds its interface on meridian-toolkit and meridian-desktop with "
+"a redrawn application icon and toned-down branding palette. Per-process "
+"readings collect only the fields shown on the active page, and process "
+"signals use pidfd file descriptors so a recycled PID cannot receive a signal "
+"meant for another process. Jumping to a process reveals it inside collapsed "
+"app and tree rows, the Services page refreshes while open, narrow windows "
+"keep search reachable, and the Russian and Ukrainian translations are "
+"complete."
+msgstr ""
+"Інтерфейс Locus тепер побудовано на meridian-toolkit і meridian-desktop із "
+"перемальованою піктограмою програми та приглушеною фірмовою палітрою. "
+"Попроцесні виміри збирають лише поля, показані на активній сторінці, а "
+"сигнали процесам надсилаються через файлові дескриптори pidfd, щоб повторно "
+"виданий PID не отримав сигнал іншого процесу. Перехід до процесу розкриває "
+"його всередині згорнутих рядків програм і дерева, сторінка «Служби» "
+"оновлюється, поки відкрита, пошук залишається доступним у вузьких вікнах, а "
+"російський та український переклади завершено."
+
+#: data/io.github.sachesi.locus.metainfo.xml:68
+msgid ""
 "Locus is laid out anew around a sidebar. Each device now has a page of its "
 "own and a graph in the sidebar, colored by kind, with its model and live "
 "figures beside it, and graphs can reach back 1, 2 or 5 minutes. A new "
@@ -153,7 +173,7 @@ msgstr ""
 "сторінка вміщується у вікні завширшки 360 пікселів, а бічна панель "
 "висувається поверх сторінки."
 
-#: data/io.github.sachesi.locus.metainfo.xml:68
+#: data/io.github.sachesi.locus.metainfo.xml:73
 msgid ""
 "Locus does much less work to stay open. Reading the processes costs a "
 "fraction of what it did, file systems are read only while their page is "
@@ -174,7 +194,7 @@ msgstr ""
 "використовувати відеокарту, може з'явитися в стовпці ГП лише через кілька "
 "оновлень."
 
-#: data/io.github.sachesi.locus.metainfo.xml:73
+#: data/io.github.sachesi.locus.metainfo.xml:78
 msgid ""
 "The first release: running apps and processes with their processor, memory, "
 "disk and graphics card use, which can be ended, killed, stopped and "

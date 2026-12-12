@@ -2,7 +2,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -103,6 +103,10 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Sun Dec 13 2026 sachesi <xsachesi@pm.me> - 0.3.0-1
+- Release 0.3.0 against meridian-toolkit and meridian-desktop 0.2.0
+- Complete Russian and Ukrainian translations and scope per-process reads
+
 * Sat Dec 12 2026 sachesi <xsachesi@pm.me> - 0.2.0-1
 - Build with cargo-rpm-macros against meridian-toolkit and meridian-desktop
 - Bundle dependency license summary and vendored crate manifest
