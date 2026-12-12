@@ -9,9 +9,9 @@ first, each with its processes underneath, then every other process; it can also
 arranged as a tree of everything or as a flat list. The columns show CPU, memory, disk and
 GPU use, tinted by how much each takes; the list sorts by any of them and searches by name,
 command line or PID. Processes can be ended, killed, stopped and continued, and apps ended
-or killed with all of their processes, from the buttons beneath the list, the context menu
-(right click or long press) or the keyboard. Ending and killing ask first, and the list
-stops re-sorting while a dialog or menu is open. A pane beside the list shows more about
+or killed with all of their processes, from the details pane, the context menu (right click
+or long press), or the keyboard. Ending and killing ask first, and the list stops
+re-sorting while the pointer hovers over it. A pane beside the list (`F8`) shows more about
 what is selected: its threads, open files and network connections, and its priority.
 
 Services lists those of the machine and of the user, from systemd, with what each is doing,
@@ -49,14 +49,23 @@ Locus signals processes as the user running it, so it cannot end other users' pr
 root's included, and does not show their disk or GPU use: the kernel exposes those only to
 the owner.
 
-## Building and installing
+## Installing
+
+On Fedora, install from the `sachesi/meridian` Copr repository:
+
+    sudo dnf copr enable sachesi/meridian
+    sudo dnf install locus
+
+## Building from source
 
     just build
     sudo just install                   # prefix /usr/local
     just prefix=$HOME/.local build install
 
-Build needs Rust 1.92, `just`, and gettext. `just run` starts the debug build without
-installing it. `just uninstall` removes what `install` put in place, with the same prefix.
+Building requires Rust 1.92, `just`, `gcc`, `gettext`, and development headers for
+`fontconfig`, `wayland-client`, and `xkbcommon`. Running requires a Vulkan loader and
+`meridian-picture-loader`. `just run` starts the debug build without installing it, and
+`just uninstall` removes what `install` put in place, with the same prefix.
 
 The interface is available in English, Russian and Ukrainian.
 
