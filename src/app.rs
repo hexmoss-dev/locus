@@ -1298,6 +1298,7 @@ mod tests {
     struct CountingApp {
         inner: LocusApp,
         body_calls: Cell<usize>,
+        tick_changed: Cell<Option<bool>>,
     }
 
     impl App for CountingApp {
@@ -1308,7 +1309,12 @@ mod tests {
         }
 
         fn update_changed(&mut self, message: Message) -> bool {
-            self.inner.update_changed(message)
+            let is_tick = matches!(message, Message::Tick);
+            let changed = self.inner.update_changed(message);
+            if is_tick {
+                self.tick_changed.set(Some(changed));
+            }
+            changed
         }
 
         fn body(&self, cx: &Context) -> Body<Message> {
@@ -1322,13 +1328,20 @@ mod tests {
         let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| CountingApp {
             inner: LocusApp::new(sender, Settings::default()),
             body_calls: Cell::new(0),
+            tick_changed: Cell::new(None),
         });
-        driver.run_until("initial snapshot", |d| {
-            d.with(|app| !app.inner.process_rows.is_empty())
+        // Wait for both the initial snapshot and its one-shot baseline follow-up so no
+        // background sample can finish mid-assertion and trigger an unrelated rebuild.
+        driver.run_until("baseline sample", |d| {
+            d.with(|app| {
+                !app.inner.process_rows.is_empty()
+                    && !app.inner.history.cpu.window(1).is_empty()
+                    && !app.inner.sampling_busy
+            })
         });
+        assert_eq!(driver.with(|app| app.tick_changed.get()), Some(false));
 
         let baseline = driver.with(|app| app.body_calls.get());
-        driver.send(Message::Tick);
         driver.send(Message::SelectPage(PageId::Processes));
         driver.send(Message::ProcessTableHovered(true));
         driver.send(Message::ProcessTableHovered(true));
@@ -1341,6 +1354,7 @@ mod tests {
         suspended.suspended = true;
         driver.set_window_state(suspended);
         let while_suspended = driver.with(|app| app.body_calls.get());
+        driver.send(Message::Tick);
         driver.send(Message::SnapshotArrived(Box::new(Snapshot {
             system: System::default(),
             processes: None,
