@@ -5,6 +5,7 @@ mod bench;
 mod config;
 mod format;
 mod gpu;
+mod i18n;
 mod process_details;
 mod procfs;
 mod sampler;
@@ -14,20 +15,16 @@ mod systemd;
 mod ui;
 
 use app::LocusApp;
-use gettextrs::gettext;
 use meridian_toolkit::{About, Program, ShortcutSection};
 use settings::Settings;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    // SAFETY: first call in main before spawning any threads.
-    unsafe { gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "") };
-    gettextrs::bindtextdomain(config::GETTEXT_PACKAGE, config::LOCALEDIR).ok();
-    gettextrs::bind_textdomain_codeset(config::GETTEXT_PACKAGE, "UTF-8").ok();
-    gettextrs::textdomain(config::GETTEXT_PACKAGE).ok();
+    // SAFETY: first call in main before spawning any threads; enables localeconv() decimal points.
+    unsafe { libc::setlocale(libc::LC_NUMERIC, c"".as_ptr()) };
 
     let saved = Settings::load();
-    let translators = gettext("translator-credits");
+    let translators = tr!("translator-credits");
     let translators = if translators == "translator-credits" {
         String::new()
     } else {
@@ -43,18 +40,18 @@ fn main() -> ExitCode {
         .issues("https://github.com/meridian-de/locus/issues")
         .license("GPL-3.0-or-later")
         .copyright("© sachesi")
-        .comments(gettext("Watch resources and end processes"))
+        .comments(tr!("about-summary"))
         .translators(translators);
 
     let shortcuts = vec![ShortcutSection {
-        title: gettext("Navigation"),
+        title: tr!("shortcuts-navigation"),
         shortcuts: vec![
-            (gettext("Switch Pages"), vec!["<Alt>1..5".to_owned()]),
+            (tr!("shortcuts-switch-pages"), vec!["<Alt>1..5".to_owned()]),
             (
-                gettext("Search Processes or Services"),
+                tr!("shortcuts-search-processes-or-services"),
                 vec!["<Control>f".to_owned()],
             ),
-            (gettext("Preferences"), vec!["<Control>comma".to_owned()]),
+            (tr!("preferences"), vec!["<Control>comma".to_owned()]),
         ],
     }];
 

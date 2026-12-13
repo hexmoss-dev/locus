@@ -6,12 +6,12 @@ use crate::gpu::Gpu;
 use crate::sampler::{Disk, Link, LinkKind, ProcessSample, System};
 use crate::settings::GraphRange;
 use crate::state::{History, Message};
+use crate::tr;
 use crate::ui::graph::{self, GraphSeries};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{
     file_systems_section, segment_bar, stat_card, top_processes_section, with_range_controls,
 };
-use gettextrs::{gettext, ngettext};
 use meridian_toolkit::{Page, Section, View, empty_state, section, sections, wrap_box};
 
 pub struct PerformanceContext<'a> {
@@ -36,10 +36,7 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
         .cpu_model
         .as_deref()
         .map(str::to_owned)
-        .unwrap_or_else(|| {
-            let count = u32::try_from(system.cores.len()).unwrap_or(u32::MAX);
-            ngettext("{n} core", "{n} cores", count).replace("{n}", &system.cores.len().to_string())
-        });
+        .unwrap_or_else(|| tr!("cpu-cores", count = system.cores.len()));
 
     let main_chart = graph::chart(
         &[GraphSeries {
@@ -54,7 +51,7 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
         vec![(
             format!(
                 "{} {}",
-                gettext("Utilization"),
+                tr!("perf-utilization"),
                 format::percent(system.cpu, 1)
             ),
             palette.cpu,
@@ -76,7 +73,7 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
                     .map(|s| s.window(slots))
                     .unwrap_or_default();
                 graph::mini_chart(
-                    format!("{} {}", gettext("Core"), idx),
+                    format!("{} {}", tr!("perf-core"), idx),
                     format::percent(usage, 0),
                     &pts,
                     100.0,
@@ -89,56 +86,60 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
         let grid = wrap_box(core_cards)
             .grid_spacing(10.0, 10.0)
             .item_width(140.0, 240.0);
-        page_sections.push(section(gettext("Logical Processors")).content(grid));
+        page_sections.push(section(tr!("perf-logical-processors")).content(grid));
     }
 
     // Stat cards
     let mut stats = vec![stat_card(
-        gettext("Utilization"),
+        tr!("perf-utilization"),
         format::percent(system.cpu, 1),
         false,
     )];
     if let Some(detail) = &system.cpu_detail {
         if let Some(hz) = detail.speed {
-            stats.push(stat_card(gettext("Speed"), format::speed(hz), false));
+            stats.push(stat_card(tr!("perf-speed"), format::speed(hz), false));
         }
         if let Some(temp) = detail.temperature {
             stats.push(stat_card(
-                gettext("Temperature"),
+                tr!("perf-temperature"),
                 format::temperature(temp),
                 false,
             ));
         }
         if let Some(load) = detail.load {
             stats.push(stat_card(
-                gettext("Load Average"),
+                tr!("perf-load-average"),
                 format::number(load, 2),
                 false,
             ));
         }
         stats.push(stat_card(
-            gettext("Processes"),
+            tr!("page-processes"),
             detail.processes.to_string(),
             false,
         ));
         if let Some(threads) = detail.threads {
-            stats.push(stat_card(gettext("Threads"), threads.to_string(), false));
+            stats.push(stat_card(
+                tr!("details-tab-threads"),
+                threads.to_string(),
+                false,
+            ));
         }
         if let Some(pressure) = detail.pressure {
             stats.push(stat_card(
-                gettext("Wait Pressure"),
+                tr!("perf-wait-pressure"),
                 format::percent(pressure, 1),
                 false,
             ));
         }
         if let Some(up) = detail.uptime {
-            stats.push(stat_card(gettext("Uptime"), format::uptime(up), false));
+            stats.push(stat_card(tr!("perf-uptime"), format::uptime(up), false));
         }
     }
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
         .item_width(150.0, 340.0);
-    page_sections.push(section(gettext("Details")).content(stats_grid));
+    page_sections.push(section(tr!("action-details")).content(stats_grid));
 
     // Top CPU processes
     if !processes.is_empty() {
@@ -151,14 +152,14 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
             .map(|p| (p, format::percent(p.cpu, 1)))
             .collect();
         if !top.is_empty() {
-            page_sections.push(top_processes_section(gettext("Top Processes"), &top));
+            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
         }
     }
 
     with_range_controls(
         Page::scrolled(sections(page_sections))
             .key("cpu")
-            .title(gettext("CPU")),
+            .title(tr!("device-cpu")),
         range,
         narrow,
     )
@@ -183,7 +184,7 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
         fill: true,
     }];
     let mut legend = vec![(
-        format!("{} {}", gettext("Memory"), format::percent(ram_pct, 1)),
+        format!("{} {}", tr!("device-memory"), format::percent(ram_pct, 1)),
         palette.memory,
     )];
     if mem.swap_total > 0 {
@@ -194,7 +195,7 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
             fill: false,
         });
         legend.push((
-            format!("{} {}", gettext("Swap"), format::percent(swap_pct, 1)),
+            format!("{} {}", tr!("perf-swap"), format::percent(swap_pct, 1)),
             palette.swap,
         ));
     }
@@ -205,17 +206,17 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
     let composition = segment_bar(
         &[
             (
-                format!("{}: {}", gettext("In Use"), format::size(mem.used)),
+                format!("{}: {}", tr!("perf-in-use"), format::size(mem.used)),
                 mem.used as f64,
                 palette.segment_active,
             ),
             (
-                format!("{}: {}", gettext("Cached"), format::size(mem.cache)),
+                format!("{}: {}", tr!("perf-cached"), format::size(mem.cache)),
                 mem.cache as f64,
                 palette.segment_cached,
             ),
             (
-                format!("{}: {}", gettext("Free"), format::size(free)),
+                format!("{}: {}", tr!("perf-free"), format::size(free)),
                 0.0,
                 [0.5, 0.5, 0.5, 0.4],
             ),
@@ -225,16 +226,16 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
 
     let mut stats = vec![
         stat_card(
-            gettext("In Use"),
+            tr!("perf-in-use"),
             format::used_of(mem.used, mem.total),
             false,
         ),
-        stat_card(gettext("Available"), format::size(mem.available), false),
-        stat_card(gettext("Cached"), format::size(mem.cache), false),
+        stat_card(tr!("perf-available"), format::size(mem.available), false),
+        stat_card(tr!("perf-cached"), format::size(mem.cache), false),
     ];
     if mem.swap_total > 0 {
         stats.push(stat_card(
-            gettext("Swap"),
+            tr!("perf-swap"),
             format::used_of(mem.swap_used, mem.swap_total),
             false,
         ));
@@ -242,14 +243,14 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
     if let Some(detail) = &system.memory_detail {
         if let Some((orig, compr)) = detail.compressed_swap {
             stats.push(stat_card(
-                gettext("Compressed Swap"),
+                tr!("perf-compressed-swap"),
                 format!("{} → {}", format::size(orig), format::size(compr)),
                 false,
             ));
         }
         if let Some(pressure) = detail.pressure {
             stats.push(stat_card(
-                gettext("Memory Pressure"),
+                tr!("perf-memory-pressure"),
                 format::percent(pressure, 1),
                 false,
             ));
@@ -262,8 +263,8 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
 
     let mut page_sections: Vec<Section<Message>> = vec![
         section(format::used_of(mem.used, mem.total)).content(main_chart),
-        section(gettext("Composition")).content(composition),
-        section(gettext("Details")).content(stats_grid),
+        section(tr!("perf-composition")).content(composition),
+        section(tr!("action-details")).content(stats_grid),
     ];
 
     if !processes.is_empty() {
@@ -276,14 +277,14 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
             .map(|p| (p, format::size(p.memory)))
             .collect();
         if !top.is_empty() {
-            page_sections.push(top_processes_section(gettext("Top Processes"), &top));
+            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
         }
     }
 
     with_range_controls(
         Page::scrolled(sections(page_sections))
             .key("memory")
-            .title(gettext("Memory")),
+            .title(tr!("device-memory")),
         range,
         narrow,
     )
@@ -297,7 +298,7 @@ pub fn disk_page(ctx: &PerformanceContext<'_>, disk_name: &str) -> Page<Message>
         .find(|d| d.name.as_ref() == disk_name)
     else {
         return Page::new(
-            empty_state("drive-harddisk-symbolic", gettext("Disk Disconnected"))
+            empty_state("drive-harddisk-symbolic", tr!("disk-disconnected"))
                 .description(disk_name.to_owned()),
         )
         .key(format!("disk-{disk_name}"))
@@ -345,45 +346,45 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
         format::rate(ceiling),
         vec![
             (
-                format!("{}: {}", gettext("Read"), format::rate(disk.read)),
+                format!("{}: {}", tr!("disk-read"), format::rate(disk.read)),
                 palette.disk_read,
             ),
             (
-                format!("{}: {}", gettext("Write"), format::rate(disk.written)),
+                format!("{}: {}", tr!("disk-write"), format::rate(disk.written)),
                 palette.disk_write,
             ),
         ],
     );
 
     let mut stats = vec![
-        stat_card(gettext("Read Speed"), format::rate(disk.read), false),
-        stat_card(gettext("Write Speed"), format::rate(disk.written), false),
+        stat_card(tr!("disk-read-speed"), format::rate(disk.read), false),
+        stat_card(tr!("disk-write-speed"), format::rate(disk.written), false),
         stat_card(
-            gettext("Active Time"),
+            tr!("disk-active-time"),
             format::percent(disk.active, 0),
             false,
         ),
-        stat_card(gettext("Capacity"), format::size(disk.size), false),
+        stat_card(tr!("disk-capacity"), format::size(disk.size), false),
         stat_card(
-            gettext("Type"),
+            tr!("disk-type"),
             if disk.rotational {
-                gettext("HDD")
+                tr!("disk-type-hdd")
             } else {
-                gettext("SSD")
+                tr!("disk-type-ssd")
             },
             false,
         ),
     ];
     if let Some(resp) = disk.response {
         stats.push(stat_card(
-            gettext("Response Time"),
+            tr!("disk-response-time"),
             format::milliseconds(resp),
             false,
         ));
     }
     if let Some(temp) = disk.temperature {
         stats.push(stat_card(
-            gettext("Temperature"),
+            tr!("perf-temperature"),
             format::temperature(temp),
             false,
         ));
@@ -401,7 +402,7 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
 
     let mut page_sections: Vec<Section<Message>> = vec![
         section(subtitle).content(main_chart),
-        section(gettext("Details")).content(stats_grid),
+        section(tr!("action-details")).content(stats_grid),
     ];
 
     if let Some(all_fs) = &system.filesystems {
@@ -437,11 +438,8 @@ pub fn network_page(ctx: &PerformanceContext<'_>, link_name: &str) -> Page<Messa
         .find(|l| l.name.as_ref() == link_name)
     else {
         return Page::new(
-            empty_state(
-                "network-offline-symbolic",
-                gettext("Interface Disconnected"),
-            )
-            .description(link_name.to_owned()),
+            empty_state("network-offline-symbolic", tr!("net-disconnected"))
+                .description(link_name.to_owned()),
         )
         .key(format!("net-{link_name}"))
         .title(link_name.to_owned());
@@ -487,46 +485,46 @@ fn network_page_view(ctx: &PerformanceContext<'_>, link: &Link) -> Page<Message>
         format::rate(ceiling),
         vec![
             (
-                format!("{}: {}", gettext("Receiving"), format::rate(link.received)),
+                format!("{}: {}", tr!("net-receiving"), format::rate(link.received)),
                 palette.net_down,
             ),
             (
-                format!("{}: {}", gettext("Sending"), format::rate(link.sent)),
+                format!("{}: {}", tr!("net-sending"), format::rate(link.sent)),
                 palette.net_up,
             ),
         ],
     );
 
     let mut stats = vec![
-        stat_card(gettext("Receiving"), format::rate(link.received), false),
-        stat_card(gettext("Sending"), format::rate(link.sent), false),
+        stat_card(tr!("net-receiving"), format::rate(link.received), false),
+        stat_card(tr!("net-sending"), format::rate(link.sent), false),
         stat_card(
-            gettext("Total Received"),
+            tr!("net-total-received"),
             format::size(link.total_received),
             false,
         ),
-        stat_card(gettext("Total Sent"), format::size(link.total_sent), false),
+        stat_card(tr!("net-total-sent"), format::size(link.total_sent), false),
     ];
 
     if let Some(detail) = &link.detail {
         if let Some(mbps) = detail.speed {
             stats.push(stat_card(
-                gettext("Link Speed"),
-                gettext("{value} Mb/s").replace("{value}", &mbps.to_string()),
+                tr!("net-link-speed"),
+                tr!("unit-mbps", value = mbps.to_string()),
                 false,
             ));
         }
         if let Some(driver) = &detail.driver {
-            stats.push(stat_card(gettext("Driver"), driver.clone(), true));
+            stats.push(stat_card(tr!("net-driver"), driver.clone(), true));
         }
         if let Some(mac) = &detail.hardware_address {
-            stats.push(stat_card(gettext("Hardware Address"), mac.clone(), true));
+            stats.push(stat_card(tr!("net-hardware-address"), mac.clone(), true));
         }
         if !detail.ipv4.is_empty() {
-            stats.push(stat_card(gettext("IPv4"), detail.ipv4.join(", "), true));
+            stats.push(stat_card(tr!("net-ipv4"), detail.ipv4.join(", "), true));
         }
         if !detail.ipv6.is_empty() {
-            stats.push(stat_card(gettext("IPv6"), detail.ipv6.join(", "), true));
+            stats.push(stat_card(tr!("net-ipv6"), detail.ipv6.join(", "), true));
         }
     }
 
@@ -535,15 +533,15 @@ fn network_page_view(ctx: &PerformanceContext<'_>, link: &Link) -> Page<Message>
         .item_width(170.0, 340.0);
 
     let title = match link.kind {
-        LinkKind::Wireless => gettext("Wi-Fi"),
-        LinkKind::Ethernet => gettext("Ethernet"),
-        LinkKind::Virtual => gettext("Network"),
+        LinkKind::Wireless => tr!("link-wifi"),
+        LinkKind::Ethernet => tr!("link-ethernet"),
+        LinkKind::Virtual => tr!("link-network"),
     };
 
     with_range_controls(
         Page::scrolled(sections([
             section(link.name.to_string()).content(main_chart),
-            section(gettext("Details")).content(stats_grid),
+            section(tr!("action-details")).content(stats_grid),
         ]))
         .key(format!("net-{}", link.name))
         .title(title),
@@ -559,11 +557,11 @@ pub fn gpu_page(
 ) -> Page<Message> {
     let Some(gpu) = ctx.system.gpus.iter().find(|g| g.slot.as_ref() == slot) else {
         return Page::new(
-            empty_state("video-display-symbolic", gettext("GPU Unavailable"))
+            empty_state("video-display-symbolic", tr!("gpu-unavailable"))
                 .description(slot.to_owned()),
         )
         .key(format!("gpu-{slot}"))
-        .title(gettext("GPU"));
+        .title(tr!("device-gpu"));
     };
     gpu_page_view(ctx, gpu, processes)
 }
@@ -598,7 +596,7 @@ fn gpu_page_view(
     let mut legend = vec![(
         format!(
             "{}: {}",
-            gettext("Utilization"),
+            tr!("perf-utilization"),
             gpu.usage
                 .map_or_else(|| "—".to_owned(), |u| format::percent(u, 0))
         ),
@@ -611,7 +609,7 @@ fn gpu_page_view(
             fill: false,
         });
         legend.push((
-            format!("{}: {}", gettext("Memory"), format::used_of(used, total)),
+            format!("{}: {}", tr!("device-memory"), format::used_of(used, total)),
             palette.gpu_vram,
         ));
     }
@@ -635,39 +633,39 @@ fn gpu_page_view(
         let grid = wrap_box(engine_cards)
             .grid_spacing(10.0, 10.0)
             .item_width(140.0, 220.0);
-        page_sections.push(section(gettext("Engines")).content(grid));
+        page_sections.push(section(tr!("gpu-engines")).content(grid));
     }
 
     let mut stats = Vec::new();
     if let Some((used, total)) = gpu.memory {
         stats.push(stat_card(
-            gettext("Video Memory"),
+            tr!("gpu-video-memory"),
             format::used_of(used, total),
             false,
         ));
     }
     if let Some(temp) = gpu.temperature {
         stats.push(stat_card(
-            gettext("Temperature"),
+            tr!("perf-temperature"),
             format::temperature(temp),
             false,
         ));
     }
     if let Some(w) = gpu.power {
-        stats.push(stat_card(gettext("Power"), format::watts(w), false));
+        stats.push(stat_card(tr!("gpu-power"), format::watts(w), false));
     }
     if let Some(hz) = gpu.clock {
-        stats.push(stat_card(gettext("Clock"), format::speed(hz), false));
+        stats.push(stat_card(tr!("gpu-clock"), format::speed(hz), false));
     }
     if let Some(rpm) = gpu.fan {
-        stats.push(stat_card(gettext("Fan"), format::rpm(rpm), false));
+        stats.push(stat_card(tr!("gpu-fan"), format::rpm(rpm), false));
     }
-    stats.push(stat_card(gettext("PCI Slot"), gpu.slot.to_string(), true));
+    stats.push(stat_card(tr!("gpu-pci-slot"), gpu.slot.to_string(), true));
 
     let stats_grid = wrap_box(stats)
         .grid_spacing(10.0, 10.0)
         .item_width(160.0, 340.0);
-    page_sections.push(section(gettext("Details")).content(stats_grid));
+    page_sections.push(section(tr!("action-details")).content(stats_grid));
 
     if !processes.is_empty() {
         let mut sorted: Vec<&ProcessSample> =
@@ -680,14 +678,14 @@ fn gpu_page_view(
             .map(|p| (p, format::percent(p.gpu.unwrap_or(0.0), 0)))
             .collect();
         if !top.is_empty() {
-            page_sections.push(top_processes_section(gettext("Top Processes"), &top));
+            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
         }
     }
 
     with_range_controls(
         Page::scrolled(sections(page_sections))
             .key(format!("gpu-{}", gpu.slot))
-            .title(gettext("GPU")),
+            .title(tr!("device-gpu")),
         range,
         narrow,
     )

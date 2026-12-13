@@ -21,7 +21,6 @@ BuildRequires:  appstream
 BuildRequires:  cargo-rpm-macros >= 24
 BuildRequires:  desktop-file-utils
 BuildRequires:  gcc
-BuildRequires:  gettext
 BuildRequires:  rust >= 1.92
 BuildRequires:  pkgconfig(fontconfig)
 BuildRequires:  pkgconfig(wayland-client)
@@ -57,7 +56,6 @@ find vendor -type f \( -name '*.rs' -o -name '*.c' -o -name '*.h' \) -perm /111 
 # Export RPM_BUILD_NCPUS explicitly because RPM 6 expands %%{_smp_mflags} to it.
 %constrain_build -m 8192
 export RPM_BUILD_NCPUS="%{_smp_build_ncpus}"
-export LOCUS_LOCALEDIR="%{_datadir}/locale"
 %{cargo_build}
 
 %cargo_license_summary
@@ -68,21 +66,24 @@ chmod 0644 LICENSE.dependencies cargo-vendor.txt
 %install
 install -Dpm 0755 target/rpm/locus %{buildroot}%{_bindir}/locus
 
-install -d %{buildroot}%{_datadir}/applications %{buildroot}%{_metainfodir}
-msgfmt --desktop --template=data/%{app_id}.desktop -d po -o - \
-  | install -Dpm 0644 /dev/stdin %{buildroot}%{_datadir}/applications/%{app_id}.desktop
-msgfmt --xml --template=data/%{app_id}.metainfo.xml -d po -o - \
-  | install -Dpm 0644 /dev/stdin %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
+install -Dpm 0644 data/%{app_id}.desktop \
+  %{buildroot}%{_datadir}/applications/%{app_id}.desktop
+install -Dpm 0644 data/%{app_id}.metainfo.xml \
+  %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
 install -Dpm 0644 data/icons/hicolor/scalable/apps/%{app_id}.svg \
   %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
 install -Dpm 0644 data/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg \
   %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
-for lang in $(cat po/LINGUAS); do
-  msgfmt -o - po/$lang.po \
-    | install -Dpm 0644 /dev/stdin %{buildroot}%{_datadir}/locale/$lang/LC_MESSAGES/%{name}.mo
+# English strings are compiled in; tag runtime Fluent catalogs with %%lang.
+: > %{name}.lang
+for catalog in locale/*/locus.ftl; do
+  lang=$(basename "$(dirname "$catalog")")
+  [ "$lang" = "en-US" ] && continue
+  install -Dpm 0644 "$catalog" "%{buildroot}%{_datadir}/locale/${lang}/locus.ftl"
+  echo "%%lang(${lang}) %{_datadir}/locale/${lang}/locus.ftl" >> %{name}.lang
 done
-%find_lang %{name}
+sort -u -o %{name}.lang %{name}.lang
 # Clear inherited setgid or default ACL bits on staged directories.
 find %{buildroot} -type d -exec chmod 00755 {} +
 

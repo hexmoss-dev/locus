@@ -53,12 +53,17 @@ jobs:
           def text(e):
               return re.sub(r"\s+", " ", "".join(e.itertext())).strip()
 
+          XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
           notes = []
           for e in release.find("description"):
+              if XML_LANG in e.attrib:
+                  continue
               if e.tag == "p":
                   notes.append(text(e))
               elif e.tag in ("ul", "ol"):
-                  notes.append("\n".join(f"- {text(li)}" for li in e))
+                  items = [f"- {text(li)}" for li in e if XML_LANG not in li.attrib]
+                  if items:
+                      notes.append("\n".join(items))
           with open("notes/notes.md", "w", encoding="utf-8") as f:
               f.write("\n\n".join(notes) + "\n")
           EOF

@@ -5,8 +5,8 @@ use crate::autostart;
 use crate::format;
 use crate::state::{AddAppEntry, Message};
 use crate::systemd::BootTimes;
+use crate::tr;
 use crate::ui::widgets::{app_icon, stat_card};
-use gettextrs::gettext;
 use meridian_toolkit::{
     Align, Font, Insets, Page, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
     column, dialog, empty_state, icon_button, label, lazy_list, list_row, row, search_entry,
@@ -29,13 +29,13 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
         .map(|b| {
             format!(
                 "{}: {}",
-                gettext("Boot Time"),
+                tr!("startup-boot-time"),
                 format::seconds(b.total().as_secs_f64())
             )
         })
-        .unwrap_or_else(|| gettext("Boot Time"));
+        .unwrap_or_else(|| tr!("startup-boot-time"));
 
-    let add_btn = button(gettext("Add App…"))
+    let add_btn = button(tr!("startup-add-app"))
         .suggested()
         .on_press(Message::OpenAddAppDialog);
 
@@ -45,35 +45,35 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
         let mut cards = Vec::new();
         if !boot.firmware.is_zero() {
             cards.push(stat_card(
-                gettext("Firmware"),
+                tr!("boot-firmware"),
                 format::seconds(boot.firmware.as_secs_f64()),
                 false,
             ));
         }
         if !boot.loader.is_zero() {
             cards.push(stat_card(
-                gettext("Loader"),
+                tr!("boot-loader"),
                 format::seconds(boot.loader.as_secs_f64()),
                 false,
             ));
         }
         if !boot.kernel.is_zero() {
             cards.push(stat_card(
-                gettext("Kernel"),
+                tr!("boot-kernel"),
                 format::seconds(boot.kernel.as_secs_f64()),
                 false,
             ));
         }
         if !boot.system.is_zero() {
             cards.push(stat_card(
-                gettext("System"),
+                tr!("nav-system"),
                 format::seconds(boot.system.as_secs_f64()),
                 false,
             ));
         }
         if !boot.session.is_zero() {
             cards.push(stat_card(
-                gettext("Session"),
+                tr!("boot-session"),
                 format::seconds(boot.session.as_secs_f64()),
                 false,
             ));
@@ -87,11 +87,12 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
     }
 
     if props.entries.is_empty() {
-        page_sections.push(section("").content(
-            empty_state("media-playback-start-symbolic", gettext("No Startup Apps")).description(
-                gettext("Apps added here start automatically with your session"),
+        page_sections.push(
+            section("").content(
+                empty_state("media-playback-start-symbolic", tr!("startup-empty-title"))
+                    .description(tr!("startup-empty-desc")),
             ),
-        ));
+        );
     } else {
         let rows: Vec<View<Message>> = props
             .entries
@@ -103,7 +104,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
                     sub_parts.push(format::seconds(dur.as_secs_f64()));
                 }
                 if entry.in_system_folder {
-                    sub_parts.push(gettext("System"));
+                    sub_parts.push(tr!("nav-system"));
                 }
                 let mut sw = switch_row(
                     entry.name.clone(),
@@ -118,7 +119,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
                     ..Insets::default()
                 });
                 if entry.in_user_folder && !entry.in_system_folder {
-                    let remove_btn = icon_button("user-trash-symbolic", gettext("Remove"))
+                    let remove_btn = icon_button("user-trash-symbolic", tr!("action-remove"))
                         .on_press(Message::AskRemoveStartup(entry.clone()));
                     row![icon_view, View::from(sw).expand_width(), remove_btn]
                         .spacing(6.0)
@@ -136,7 +137,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
                 }
             })
             .collect();
-        page_sections.push(section(gettext("Startup Apps")).rows(rows));
+        page_sections.push(section(tr!("startup-apps")).rows(rows));
     }
 
     if !props.slowest.is_empty() {
@@ -153,12 +154,12 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
                     .into()
             })
             .collect();
-        page_sections.push(section(gettext("Slowest Boot Services")).rows(rows));
+        page_sections.push(section(tr!("startup-slowest-services")).rows(rows));
     }
 
     Page::scrolled(sections(page_sections))
         .key("startup")
-        .title(gettext("Startup"))
+        .title(tr!("page-startup"))
         .action(add_btn)
 }
 
@@ -178,13 +179,13 @@ pub fn add_app_dialog(apps: &[AddAppEntry], query: &str) -> View<Message> {
 
     let field = search_entry(
         query,
-        gettext("Search installed apps…"),
+        tr!("startup-search-apps-placeholder"),
         Message::AddAppSearchChanged,
     )
     .autofocus();
 
     let list_view: View<Message> = if filtered.is_empty() {
-        empty_state("system-search-symbolic", gettext("No Matching Apps"))
+        empty_state("system-search-symbolic", tr!("startup-no-matching-apps"))
             .min_size(0.0, 220.0)
             .into()
     } else {
@@ -210,8 +211,12 @@ pub fn add_app_dialog(apps: &[AddAppEntry], query: &str) -> View<Message> {
         .spacing(12.0)
         .padding(Insets::all(16.0));
 
-    dialog(gettext("Add Startup App"), Message::CloseAddAppDialog, body)
-        .width(440.0)
-        .max_height(520.0)
-        .into()
+    dialog(
+        tr!("startup-add-dialog-title"),
+        Message::CloseAddAppDialog,
+        body,
+    )
+    .width(440.0)
+    .max_height(520.0)
+    .into()
 }

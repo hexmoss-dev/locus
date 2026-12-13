@@ -5,8 +5,8 @@ use crate::format;
 use crate::sampler::System;
 use crate::settings::ProcessArrangement;
 use crate::state::{Message, ProcessRow, ProcessRowKey, ProcessSort, ProcessSortColumn};
+use crate::tr;
 use crate::ui::widgets::{app_icon, heat_cell};
-use gettextrs::gettext;
 use meridian_toolkit::{
     Align, Font, Insets, MenuItem, Page, Sorted, TableColumn, TreeRow, View, WidgetAccess,
     WidgetInput, WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu,
@@ -36,19 +36,19 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         ProcessArrangement::All => 2,
     };
 
-    let search_btn = icon_button("system-search-symbolic", gettext("Search"))
-        .on_press(Message::ToggleProcessSearch);
+    let search_btn =
+        icon_button("system-search-symbolic", tr!("search")).on_press(Message::ToggleProcessSearch);
 
     let content: View<Message> = if props.rows.is_empty() {
         let title = if props.search_query.trim().is_empty() {
-            gettext("No Processes")
+            tr!("processes-empty-title")
         } else {
-            gettext("No Matching Processes")
+            tr!("processes-no-match-title")
         };
         let desc = if props.search_query.trim().is_empty() {
-            gettext("Waiting for system readings")
+            tr!("processes-empty-desc")
         } else {
-            gettext("Try a different name, command, or PID")
+            tr!("processes-no-match-desc")
         };
         empty_state("system-search-symbolic", title)
             .description(desc)
@@ -59,13 +59,17 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
 
     let mut page = Page::new(content)
         .key("processes")
-        .title(gettext("Processes"))
+        .title(tr!("page-processes"))
         .action(search_btn);
 
     let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
         let switcher = view_switcher(
-            [gettext("Apps"), gettext("Tree"), gettext("All")],
+            [
+                tr!("arrangement-apps"),
+                tr!("arrangement-tree"),
+                tr!("filter-all"),
+            ],
             arr_index,
             |picked| match picked {
                 1 => Message::SetArrangement(ProcessArrangement::Tree),
@@ -80,9 +84,9 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         );
     } else {
         for (idx, (name, arr)) in [
-            (gettext("Apps"), ProcessArrangement::Apps),
-            (gettext("Tree"), ProcessArrangement::Tree),
-            (gettext("All"), ProcessArrangement::All),
+            (tr!("arrangement-apps"), ProcessArrangement::Apps),
+            (tr!("arrangement-tree"), ProcessArrangement::Tree),
+            (tr!("filter-all"), ProcessArrangement::All),
         ]
         .into_iter()
         .enumerate()
@@ -100,7 +104,7 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
     if props.search_open {
         let field = search_entry(
             props.search_query,
-            gettext("Filter by name, command, user, or PID…"),
+            tr!("processes-search-placeholder"),
             Message::ProcessSearchChanged,
         )
         .autofocus();
@@ -165,35 +169,38 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
     let columns: Vec<TableColumn<Message>> = col_kinds
         .iter()
         .map(|&kind| match kind {
-            ProcessSortColumn::Name => TableColumn::new(gettext("Name")).fill(),
-            ProcessSortColumn::Cpu => TableColumn::new(gettext("CPU"))
+            ProcessSortColumn::Name => TableColumn::new(tr!("column-name")).fill(),
+            ProcessSortColumn::Cpu => TableColumn::new(tr!("device-cpu"))
                 .width(84.0)
                 .align(Align::End)
                 .sort_desc_first()
                 .full_bleed()
-                .header(header_with_total(cpu_total.clone(), gettext("CPU"))),
-            ProcessSortColumn::Memory => TableColumn::new(gettext("Memory"))
+                .header(header_with_total(cpu_total.clone(), tr!("device-cpu"))),
+            ProcessSortColumn::Memory => TableColumn::new(tr!("device-memory"))
                 .width(96.0)
                 .align(Align::End)
                 .sort_desc_first()
                 .full_bleed()
-                .header(header_with_total(mem_total_str.clone(), gettext("Memory"))),
-            ProcessSortColumn::Disk => TableColumn::new(gettext("Disk"))
+                .header(header_with_total(
+                    mem_total_str.clone(),
+                    tr!("device-memory"),
+                )),
+            ProcessSortColumn::Disk => TableColumn::new(tr!("device-disk"))
                 .width(96.0)
                 .align(Align::End)
                 .sort_desc_first()
                 .full_bleed()
-                .header(header_with_total(disk_total.clone(), gettext("Disk"))),
-            ProcessSortColumn::Gpu => TableColumn::new(gettext("GPU"))
+                .header(header_with_total(disk_total.clone(), tr!("device-disk"))),
+            ProcessSortColumn::Gpu => TableColumn::new(tr!("device-gpu"))
                 .width(72.0)
                 .align(Align::End)
                 .sort_desc_first()
                 .full_bleed()
                 .header(header_with_total(
                     format::percent(gpu_top, 0),
-                    gettext("GPU"),
+                    tr!("device-gpu"),
                 )),
-            ProcessSortColumn::Pid => TableColumn::new(gettext("PID"))
+            ProcessSortColumn::Pid => TableColumn::new(tr!("column-pid"))
                 .width(70.0)
                 .align(Align::End),
         })
@@ -314,7 +321,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
 
 fn name_cell(item: &ProcessRow) -> View<Message> {
     let name_text = if item.stopped {
-        format!("{} ({})", item.name, gettext("Stopped"))
+        format!("{} ({})", item.name, tr!("process-stopped"))
     } else {
         item.name.clone()
     };
@@ -344,12 +351,12 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
     let name = item.name.clone();
 
     let mut primary = vec![MenuItem::new(
-        gettext("Details"),
+        tr!("action-details"),
         Message::OpenProcessDetails(item.key.clone()),
     )];
     if item.stopped {
         primary.push(MenuItem::new(
-            gettext("Continue"),
+            tr!("action-continue"),
             Message::SendSignalImmediate {
                 pids: pids.clone(),
                 name: name.clone(),
@@ -358,7 +365,7 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
         ));
     } else {
         primary.push(MenuItem::new(
-            gettext("Stop"),
+            tr!("action-stop"),
             Message::SendSignalImmediate {
                 pids: pids.clone(),
                 name: name.clone(),
@@ -370,20 +377,20 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
     let mut copy_section = Vec::new();
     if let Some(pid) = item.pid {
         copy_section.push(MenuItem::new(
-            gettext("Copy PID"),
-            Message::CopyText(pid.to_string(), gettext("PID copied")),
+            tr!("action-copy-pid"),
+            Message::CopyText(pid.to_string(), tr!("toast-pid-copied")),
         ));
     }
     if !item.command.is_empty() {
         copy_section.push(MenuItem::new(
-            gettext("Copy Command"),
-            Message::CopyText(item.command.clone(), gettext("Command copied")),
+            tr!("action-copy-command"),
+            Message::CopyText(item.command.clone(), tr!("toast-command-copied")),
         ));
     }
 
     let destructive = vec![
         MenuItem::new(
-            gettext("End Process"),
+            tr!("action-end-process"),
             Message::AskSignalProcess {
                 pids: pids.clone(),
                 name: name.clone(),
@@ -392,7 +399,7 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
         )
         .destructive(),
         MenuItem::new(
-            gettext("Kill Process"),
+            tr!("action-kill-process"),
             Message::AskSignalProcess {
                 pids,
                 name,
