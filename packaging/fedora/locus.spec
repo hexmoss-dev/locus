@@ -1,4 +1,4 @@
-%global app_id io.github.sachesi.locus
+%global app_id org.meridian.Locus
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
@@ -9,7 +9,7 @@ Summary:        Watch resources and end processes
 # Own crate: GPL-3.0-or-later.
 # Statically linked dependency breakdown is installed in LICENSE.dependencies.
 License:        (0BSD OR Apache-2.0 OR MIT) AND (Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR LGPL-2.1-or-later OR MIT) AND (Apache-2.0 OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later AND ISC AND MIT AND (MIT OR Unlicense) AND Unicode-3.0 AND Zlib
-URL:            https://github.com/sachesi/locus
+URL:            https://github.com/meridian-de/locus
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 # Offline vendored crate sources produced for each tagged release.
 Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.tar.xz

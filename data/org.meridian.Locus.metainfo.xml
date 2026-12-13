@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.sachesi.locus</id>
+  <id>org.meridian.Locus</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Locus</name>
@@ -19,31 +19,34 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/sachesi/locus/v0.2.0/data/screenshots/processes.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/processes.png</image>
       <caption>Find the apps and processes that keep the machine busy</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/sachesi/locus/v0.2.0/data/screenshots/cpu.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/cpu.png</image>
       <caption>Watch the processor over the last minutes, and see what is using it</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/sachesi/locus/v0.2.0/data/screenshots/gpus.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/gpus.png</image>
       <caption>Follow each graphics card's usage, video memory and temperature</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/sachesi/locus/v0.2.0/data/screenshots/services.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/services.png</image>
       <caption>Start, stop and read the logs of services</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/sachesi/locus/v0.2.0/data/screenshots/startup.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/startup.png</image>
       <caption>Choose what starts with the session and see how long the last boot took</caption>
     </screenshot>
   </screenshots>
-  <launchable type="desktop-id">io.github.sachesi.locus.desktop</launchable>
-  <url type="homepage">https://github.com/sachesi/locus</url>
-  <url type="bugtracker">https://github.com/sachesi/locus/issues</url>
-  <url type="vcs-browser">https://github.com/sachesi/locus</url>
-  <developer id="io.github.sachesi"><name>sachesi</name></developer>
+  <launchable type="desktop-id">org.meridian.Locus.desktop</launchable>
+  <provides>
+    <id>io.github.sachesi.locus</id>
+  </provides>
+  <url type="homepage">https://github.com/meridian-de/locus</url>
+  <url type="bugtracker">https://github.com/meridian-de/locus/issues</url>
+  <url type="vcs-browser">https://github.com/meridian-de/locus</url>
+  <developer id="org.meridian"><name>sachesi</name></developer>
   <branding>
     <color type="primary" scheme_preference="light">#c2ddd6</color>
     <color type="primary" scheme_preference="dark">#205d4f</color>

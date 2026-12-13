@@ -1,5 +1,5 @@
 //! Persistent application preferences stored as a freedesktop KeyFile under
-//! `$XDG_CONFIG_HOME/io.github.sachesi.locus/settings.conf`.
+//! `$XDG_CONFIG_HOME/org.meridian.Locus/settings.conf`.
 
 use crate::config;
 use meridian_desktop::KeyFile;

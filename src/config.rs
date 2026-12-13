@@ -1,4 +1,4 @@
-pub const APP_ID: &str = "io.github.sachesi.locus";
+pub const APP_ID: &str = "org.meridian.Locus";
 pub const GETTEXT_PACKAGE: &str = "locus";
 
 /// Where `just install` puts the message catalogs, fixed at build time so a build for
