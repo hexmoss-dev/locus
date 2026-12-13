@@ -1,18 +1,18 @@
 # Locus
 
-Locus is a system monitor for Wayland desktops, written in Rust.
+The system monitor of the Meridian desktop, written in Rust on `meridian-toolkit`.
 
-![The Processes page, with running apps and processes tinted by how much they use, beside a sidebar of graphs of the processor, memory, disks, network and graphics card](data/screenshots/processes.png)
+![The Processes page showing running apps and processes tinted by CPU use beside a sidebar of live processor, memory, and disk graphs](data/screenshots/processes.png)
 
 A sidebar leads to the pages. Processes, the page Locus opens on, lists the running apps
 first, each with its processes underneath, then every other process; it can also be
 arranged as a tree of everything or as a flat list. The columns show CPU, memory, disk and
 GPU use, tinted by how much each takes; the list sorts by any of them and searches by name,
 command line or PID. Processes can be ended, killed, stopped and continued, and apps ended
-or killed with all of their processes, from the details pane, the context menu (right click
-or long press), or the keyboard. Ending and killing ask first, and the list stops
-re-sorting while the pointer hovers over it. A pane beside the list (`F8`) shows more about
-what is selected: its threads, open files and network connections, and its priority.
+or killed with all of their processes, from the details pane or the context menu. Ending
+and killing ask first, and the list stops re-sorting while the pointer hovers over it. A
+details pane beside the list shows more about what is selected: its threads, open files and
+network connections, and its priority.
 
 Services lists those of the machine and of the user, from systemd, with what each is doing,
 whether it starts at boot and what it uses. They can be started, stopped and restarted, and
@@ -62,10 +62,11 @@ On Fedora, install from the `sachesi/meridian` Copr repository:
     sudo just install                   # prefix /usr/local
     just prefix=$HOME/.local build install
 
-Building requires Rust 1.92, `just`, `gcc`, `gettext`, and development headers for
-`fontconfig`, `wayland-client`, and `xkbcommon`. Running requires a Vulkan loader and
-`meridian-picture-loader`. `just run` starts the debug build without installing it, and
-`just uninstall` removes what `install` put in place, with the same prefix.
+Building requires Rust 1.92 or newer, `just`, `gcc`, `gettext`, and development headers for
+`fontconfig`, `wayland-client`, and `xkbcommon`. Running requires a Wayland session, a
+Vulkan loader, and `meridian-picture-loader`. `just run` starts the debug build without
+installing it, and `just uninstall` removes what `install` put in place, with the same
+prefix.
 
 The interface is available in English, Russian and Ukrainian.
 
