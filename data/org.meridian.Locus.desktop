@@ -1,6 +1,12 @@
 [Desktop Entry]
+Name[ru]=Locus
+Name[uk]=Locus
 Name=Locus
+GenericName[ru]=Системный монитор
+GenericName[uk]=Системний монітор
 GenericName=System Monitor
+Comment[ru]=Следите за ресурсами и завершайте процессы
+Comment[uk]=Стежте за ресурсами й завершуйте процеси
 Comment=Watch resources and end processes
 Exec=locus
 Icon=org.meridian.Locus
@@ -8,4 +14,6 @@ Terminal=false
 Type=Application
 Categories=System;Monitor;
 StartupNotify=true
+Keywords[ru]=process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процесс;задача;диспетчер;завершить;процессор;память;подкачка;сеть;диск;нагрузка;
+Keywords[uk]=process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процес;завдання;диспетчер;завершити;процесор;пам’ять;підкачка;мережа;диск;навантаження;
 Keywords=process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;

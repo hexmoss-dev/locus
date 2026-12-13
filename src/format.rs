@@ -1,4 +1,4 @@
-use gettextrs::{gettext, ngettext};
+use crate::tr;
 use std::ffi::CStr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,8 +15,7 @@ pub fn is_binary() -> bool {
 }
 
 pub fn percent(value: f64, decimals: usize) -> String {
-    // Translators: a share of something, such as "12.3%".
-    gettext("{value}%").replace("{value}", &number(value, decimals))
+    tr!("unit-percent", value = number(value, decimals))
 }
 
 /// The decimal separator of the locale.
@@ -46,8 +45,7 @@ pub fn size(bytes: u64) -> String {
 fn size_in(bytes: u64, binary: bool) -> String {
     let base: f64 = if binary { 1024.0 } else { 1000.0 };
     if (bytes as f64) < base {
-        let count = u32::try_from(bytes).unwrap_or(u32::MAX);
-        return ngettext("{n} byte", "{n} bytes", count).replace("{n}", &bytes.to_string());
+        return tr!("size-bytes", count = bytes);
     }
     let units: [&str; 6] = if binary {
         ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
@@ -68,60 +66,44 @@ fn size_in(bytes: u64, binary: bool) -> String {
 }
 
 pub fn rate(bytes_per_second: f64) -> String {
-    // Translators: a transfer rate, such as "1.5 MB/s".
-    gettext("{size}/s").replace("{size}", &size(bytes_per_second as u64))
+    tr!("unit-rate", size = size(bytes_per_second as u64))
 }
 
 pub fn used_of(used: u64, total: u64) -> String {
-    // Translators: memory in use out of what there is, such as "5.2 GB of 16.0 GB".
-    gettext("{used} of {total}")
-        .replace("{used}", &size(used))
-        .replace("{total}", &size(total))
+    tr!("usage-of", used = size(used), total = size(total))
 }
 
 pub fn free_of(available: u64, total: u64) -> String {
-    // Translators: room left on a disk, such as "120 GB free of 500 GB".
-    gettext("{available} free of {total}")
-        .replace("{available}", &size(available))
-        .replace("{total}", &size(total))
+    tr!("free-of", available = size(available), total = size(total))
 }
 
 pub fn temperature(celsius: f64) -> String {
-    // Translators: a temperature in degrees Celsius, such as "45 °C".
-    gettext("{value} °C").replace("{value}", &format!("{celsius:.0}"))
+    tr!("unit-celsius", value = format!("{celsius:.0}"))
 }
 
 /// A clock speed, in the unit that fits it.
 pub fn speed(hertz: f64) -> String {
-    let (value, text) = if hertz >= 1e9 {
-        // Translators: a clock speed, such as "3.84 GHz".
-        (hertz / 1e9, gettext("{value} GHz"))
+    if hertz >= 1e9 {
+        tr!("unit-ghz", value = number(hertz / 1e9, 2))
     } else {
-        // Translators: a clock speed, such as "800 MHz".
-        (hertz / 1e6, gettext("{value} MHz"))
-    };
-    let decimals = if hertz >= 1e9 { 2 } else { 0 };
-    text.replace("{value}", &number(value, decimals))
+        tr!("unit-mhz", value = number(hertz / 1e6, 0))
+    }
 }
 
 pub fn watts(watts: f64) -> String {
-    // Translators: power drawn, such as "118 W".
-    gettext("{value} W").replace("{value}", &number(watts, 0))
+    tr!("unit-watts", value = number(watts, 0))
 }
 
 pub fn rpm(rpm: u64) -> String {
-    // Translators: how fast a fan turns, such as "1240 RPM".
-    gettext("{value} RPM").replace("{value}", &rpm.to_string())
+    tr!("unit-rpm", value = rpm.to_string())
 }
 
 pub fn milliseconds(ms: f64) -> String {
-    // Translators: a short time, such as "0.4 ms".
-    gettext("{value} ms").replace("{value}", &number(ms, 1))
+    tr!("unit-ms", value = number(ms, 1))
 }
 
 pub fn seconds(seconds: f64) -> String {
-    // Translators: a time in seconds, such as "1.4 s".
-    gettext("{value} s").replace("{value}", &number(seconds, 1))
+    tr!("unit-seconds", value = number(seconds, 1))
 }
 
 /// How long something has been running, as hours, minutes and seconds, with days before them
@@ -133,11 +115,11 @@ pub fn uptime(seconds: u64) -> String {
     if days == 0 {
         format!("{hours}:{minutes:02}:{secs:02}")
     } else {
-        let days = u32::try_from(days).unwrap_or(u32::MAX);
-        // Translators: time since the machine started, such as "2 days 3:14:07".
-        ngettext("{days} day {time}", "{days} days {time}", days)
-            .replace("{days}", &days.to_string())
-            .replace("{time}", &format!("{hours}:{minutes:02}:{secs:02}"))
+        tr!(
+            "uptime-days",
+            count = days,
+            time = format!("{hours}:{minutes:02}:{secs:02}")
+        )
     }
 }
 
