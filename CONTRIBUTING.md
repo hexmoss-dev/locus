@@ -1,6 +1,6 @@
 # Contributing
 
-Bugs and ideas go to the [issue tracker](https://github.com/sachesi/locus/issues);
+Bugs and ideas go to the [issue tracker](https://github.com/meridian-de/locus/issues);
 security problems do not, see [SECURITY.md](SECURITY.md).
 
 Before a change goes in:
@@ -19,7 +19,7 @@ Before a change goes in:
     src/main.rs                locale setup, About and Shortcuts metadata, and Program startup
     src/config.rs              application ID, gettext package name, and compiled locale path
     src/app.rs                 LocusApp state, background sampling, D-Bus actions, and dialogs
-    src/settings.rs            KeyFile persistence under $XDG_CONFIG_HOME/io.github.sachesi.locus/
+    src/settings.rs            KeyFile persistence under $XDG_CONFIG_HOME/io.github.meridian_de.locus/
     src/state.rs               ring-buffered metric history, active page, sorting, and messages
     src/sampler.rs             /proc and /sys readings on a worker thread, with rate counters
     src/procfs.rs              pure parsers for /proc files

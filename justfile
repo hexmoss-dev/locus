@@ -10,7 +10,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-app_id := "io.github.sachesi.locus"
+app_id := "io.github.meridian_de.locus"
 crate := "locus"
 prefix := env("PREFIX", "/usr/local")
 destdir := env("DESTDIR", "")
@@ -19,7 +19,7 @@ datadir := destdir + prefix + "/share"
 localedir := prefix + "/share/locale"
 release := "target/release"
 pot_dir := "target/pot"
-bugs := "https://github.com/sachesi/locus/issues"
+bugs := "https://github.com/meridian-de/locus/issues"
 version := `sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1`
 
 default:
