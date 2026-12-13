@@ -7,7 +7,7 @@ use crate::settings::{GraphRange, ProcessArrangement};
 use crate::systemd::{
     Action as ServiceAction, BootTimes, Scope as ServiceScope, ServiceDetails, ServiceState,
 };
-use gettextrs::ngettext;
+use crate::tr;
 use meridian_toolkit::WindowGeometry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -448,12 +448,7 @@ fn build_apps_rows(
             expanded: has_children.then_some(is_open),
             name: app.name.to_string(),
             subtitle: if has_children {
-                ngettext(
-                    "{n} process",
-                    "{n} processes",
-                    u32::try_from(members.len()).unwrap_or(u32::MAX),
-                )
-                .replace("{n}", &members.len().to_string())
+                tr!("process-count", count = members.len())
             } else {
                 members[0].user.to_string()
             },

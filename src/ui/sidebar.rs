@@ -4,9 +4,9 @@ use crate::format;
 use crate::sampler::{LinkKind, System};
 use crate::settings::GraphRange;
 use crate::state::{History, Message, PageId};
+use crate::tr;
 use crate::ui::graph;
 use crate::ui::palette::Palette;
-use gettextrs::gettext;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
     Align, Font, Insets, Paint, Spring, View, WidgetInput, WidgetLayout, WidgetLook, WidgetMotion,
@@ -25,21 +25,21 @@ pub fn view(
     let slots = history.slots(range, interval_secs);
     let mut system_items: Vec<View<Message>> = vec![sidebar_item(
         "view-list-symbolic",
-        gettext("Processes"),
+        tr!("page-processes"),
         *active == PageId::Processes,
         Message::SelectPage(PageId::Processes),
     )];
     if systemd_available {
         system_items.push(sidebar_item(
             "system-run-symbolic",
-            gettext("Services"),
+            tr!("page-services"),
             *active == PageId::Services,
             Message::SelectPage(PageId::Services),
         ));
     }
     system_items.push(sidebar_item(
         "media-playback-start-symbolic",
-        gettext("Startup"),
+        tr!("page-startup"),
         *active == PageId::Startup,
         Message::SelectPage(PageId::Startup),
     ));
@@ -55,7 +55,7 @@ pub fn view(
         .unwrap_or_default();
     let cpu_live = format::percent(system.cpu, 0);
     items.push(device_row(
-        gettext("CPU"),
+        tr!("device-cpu"),
         cpu_model,
         cpu_live,
         graph::sparkline(&cpu_points, None, 100.0, slots, palette.cpu, None),
@@ -70,7 +70,7 @@ pub fn view(
     let mem_sub = format::used_of(system.memory.used, system.memory.total);
     let mem_live = format::percent(mem_pct, 0);
     items.push(device_row(
-        gettext("Memory"),
+        tr!("device-memory"),
         mem_sub,
         mem_live,
         graph::sparkline(&mem_points, None, 100.0, slots, palette.memory, None),
@@ -131,9 +131,9 @@ pub fn view(
             .unwrap_or_default();
         let ceiling = graph::rate_ceiling(&[&down_pts, &up_pts], 131_072.0);
         let kind = match link.kind {
-            LinkKind::Wireless => gettext("Wi-Fi"),
-            LinkKind::Ethernet => gettext("Ethernet"),
-            LinkKind::Virtual => gettext("Network"),
+            LinkKind::Wireless => tr!("link-wifi"),
+            LinkKind::Ethernet => tr!("link-ethernet"),
+            LinkKind::Virtual => tr!("link-network"),
         };
         let live = format!(
             "↓ {}  ↑ {}",
@@ -172,7 +172,7 @@ pub fn view(
             .map(short_model)
             .unwrap_or_else(|| gpu.slot.to_string());
         let live = if gpu.asleep {
-            gettext("Asleep")
+            tr!("gpu-asleep")
         } else if let Some(usage) = gpu.usage {
             format::percent(usage, 0)
         } else if let Some(temp) = gpu.temperature {
@@ -182,7 +182,7 @@ pub fn view(
         };
         let page = PageId::Gpu(gpu.slot.clone());
         items.push(device_row(
-            gettext("GPU"),
+            tr!("device-gpu"),
             model,
             live,
             graph::sparkline(&usage_pts, None, 100.0, slots, palette.gpu, None),
@@ -193,8 +193,8 @@ pub fn view(
     }
 
     sidebar([
-        (sidebar_title(gettext("System")), system_items),
-        (sidebar_title(gettext("Performance")), items),
+        (sidebar_title(tr!("nav-system")), system_items),
+        (sidebar_title(tr!("nav-performance")), items),
     ])
     .into()
 }

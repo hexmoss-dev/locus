@@ -5,8 +5,8 @@ use crate::format;
 use crate::sampler::{FileSystem, ProcessSample};
 use crate::settings::GraphRange;
 use crate::state::Message;
+use crate::tr;
 use crate::ui::palette;
-use gettextrs::gettext;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
     Align, Font, Insets, Page, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
@@ -115,7 +115,7 @@ pub fn with_range_controls(page: Page<Message>, active: GraphRange, narrow: bool
             GraphRange::FiveMinutes => 2,
         };
         let switcher = view_switcher(
-            [gettext("1 min"), gettext("2 min"), gettext("5 min")],
+            [tr!("range-1-min"), tr!("range-2-min"), tr!("range-5-min")],
             index,
             |picked| {
                 Message::SetGraphRange(match picked {
@@ -145,9 +145,9 @@ fn range_buttons(active: GraphRange) -> [View<Message>; 3] {
         }
     };
     [
-        make(gettext("1 min"), GraphRange::OneMinute),
-        make(gettext("2 min"), GraphRange::TwoMinutes),
-        make(gettext("5 min"), GraphRange::FiveMinutes),
+        make(tr!("range-1-min"), GraphRange::OneMinute),
+        make(tr!("range-2-min"), GraphRange::TwoMinutes),
+        make(tr!("range-5-min"), GraphRange::FiveMinutes),
     ]
 }
 
@@ -238,5 +238,5 @@ pub fn file_systems_section(filesystems: &[FileSystem]) -> Section<Message> {
             body.into()
         })
         .collect();
-    section(gettext("File Systems")).rows(rows)
+    section(tr!("disk-file-systems")).rows(rows)
 }

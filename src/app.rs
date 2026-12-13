@@ -12,9 +12,9 @@ use crate::state::{
     ServiceSortColumn, build_process_rows,
 };
 use crate::systemd::{self, BootTimes, Scope as ServiceScope, ServiceDetails};
+use crate::tr;
 use crate::ui::palette::Palette;
 use crate::ui::{details, performance, preferences, processes, services, sidebar, startup};
-use gettextrs::gettext;
 use meridian_desktop::apps;
 use meridian_toolkit::{
     Answer, App, Body, Context, MenuItem, Sender, ShortcutSection, Subscription, Task, Timer, View,
@@ -338,34 +338,33 @@ impl LocusApp {
             }
         }
         let toast = if denied {
-            gettext("Cannot signal {name}: permission denied").replace("{name}", name)
+            tr!("signal-permission-denied", name = name)
         } else if sent == 0 && vanished > 0 {
-            gettext("{name} is no longer running").replace("{name}", name)
+            tr!("signal-not-running", name = name)
         } else {
-            let template = match signal {
-                libc::SIGKILL => gettext("Killed {name}"),
-                libc::SIGTERM => gettext("Ended {name}"),
-                libc::SIGSTOP => gettext("Stopped {name}"),
-                libc::SIGCONT => gettext("Continued {name}"),
-                _ => gettext("Signaled {name}"),
-            };
-            template.replace("{name}", name)
+            match signal {
+                libc::SIGKILL => tr!("signal-killed", name = name),
+                libc::SIGTERM => tr!("signal-ended", name = name),
+                libc::SIGSTOP => tr!("signal-stopped", name = name),
+                libc::SIGCONT => tr!("signal-continued", name = name),
+                _ => tr!("signal-sent", name = name),
+            }
         };
         self.sender.toast(toast);
     }
 
     fn shortcut_sections(&self) -> Vec<ShortcutSection> {
         let search_label = if self.systemd_available {
-            gettext("Search Processes or Services")
+            tr!("shortcuts-search-processes-or-services")
         } else {
-            gettext("Search Processes")
+            tr!("shortcuts-search-processes")
         };
         vec![ShortcutSection {
-            title: gettext("Navigation"),
+            title: tr!("shortcuts-navigation"),
             shortcuts: vec![
-                (gettext("Switch Pages"), vec!["<Alt>1..5".to_owned()]),
+                (tr!("shortcuts-switch-pages"), vec!["<Alt>1..5".to_owned()]),
                 (search_label, vec!["<Control>f".to_owned()]),
-                (gettext("Preferences"), vec!["<Control>comma".to_owned()]),
+                (tr!("preferences"), vec!["<Control>comma".to_owned()]),
             ],
         }]
     }
@@ -459,32 +458,28 @@ impl LocusApp {
             ConfirmAction::SignalProcess { name, signal, .. } => {
                 let (title, body, confirm_label) = if *signal == libc::SIGKILL {
                     (
-                        gettext("Kill Process?"),
-                        gettext("Forcefully killing {name} may lose unsaved work.")
-                            .replace("{name}", name),
-                        gettext("Kill"),
+                        tr!("confirm-kill-process-title"),
+                        tr!("confirm-kill-process-body", name = name),
+                        tr!("action-kill"),
                     )
                 } else {
                     (
-                        gettext("End Process?"),
-                        gettext("Send a termination signal to {name}?").replace("{name}", name),
-                        gettext("End"),
+                        tr!("confirm-end-process-title"),
+                        tr!("confirm-end-process-body", name = name),
+                        tr!("action-end"),
                     )
                 };
                 alert(title)
                     .body(body)
-                    .answer(gettext("Cancel"), Answer::Plain, Message::ConfirmCancel)
+                    .answer(tr!("action-cancel"), Answer::Plain, Message::ConfirmCancel)
                     .answer(confirm_label, Answer::Destructive, Message::ConfirmProceed)
                     .into()
             }
-            ConfirmAction::RemoveStartup(entry) => alert(gettext("Remove Startup App?"))
-                .body(
-                    gettext("{name} will no longer start automatically with your session.")
-                        .replace("{name}", &entry.name),
-                )
-                .answer(gettext("Cancel"), Answer::Plain, Message::ConfirmCancel)
+            ConfirmAction::RemoveStartup(entry) => alert(tr!("confirm-remove-startup-title"))
+                .body(tr!("confirm-remove-startup-body", name = &entry.name))
+                .answer(tr!("action-cancel"), Answer::Plain, Message::ConfirmCancel)
                 .answer(
-                    gettext("Remove"),
+                    tr!("action-remove"),
                     Answer::Destructive,
                     Message::ConfirmProceed,
                 )
@@ -735,10 +730,9 @@ impl LocusApp {
                     }
                 }
                 if ok {
-                    self.sender.toast(gettext("Priority updated"));
+                    self.sender.toast(tr!("toast-priority-updated"));
                 } else {
-                    self.sender
-                        .toast(gettext("Permission denied changing priority"));
+                    self.sender.toast(tr!("toast-priority-denied"));
                 }
                 self.refresh_process_details();
                 false
@@ -751,10 +745,9 @@ impl LocusApp {
                     }
                 }
                 if ok {
-                    self.sender.toast(gettext("Scheduling policy updated"));
+                    self.sender.toast(tr!("toast-policy-updated"));
                 } else {
-                    self.sender
-                        .toast(gettext("Permission denied changing scheduling policy"));
+                    self.sender.toast(tr!("toast-policy-denied"));
                 }
                 self.refresh_process_details();
                 false
@@ -896,7 +889,7 @@ impl LocusApp {
                 match result {
                     Ok(()) => {
                         self.sender
-                            .toast(format!("{}: {unit}", gettext("Updated service")));
+                            .toast(tr!("toast-service-updated", unit = &unit));
                         self.refresh_services();
                         self.refresh_service_details();
                     }
@@ -916,7 +909,7 @@ impl LocusApp {
             Message::FullLogLoaded(unit, result) => match result {
                 Ok(text) => {
                     let body = if text.trim().is_empty() {
-                        gettext("No log entries found.")
+                        tr!("log-no-entries")
                     } else {
                         text
                     };
@@ -1238,7 +1231,7 @@ impl App for LocusApp {
             .info_open(self.details_open, Message::ToggleDetails)
             .on_window_change(Message::WindowChanged)
             .menu(vec![vec![MenuItem::new(
-                gettext("Preferences"),
+                tr!("preferences"),
                 Message::OpenPreferences,
             )]])
             .shortcuts(self.shortcut_sections())
