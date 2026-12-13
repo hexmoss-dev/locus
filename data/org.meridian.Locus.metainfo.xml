@@ -61,6 +61,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.1" date="2026-12-13">
+      <description>
+        <p>Locus switches its application ID to org.meridian.Locus while declaring the previous io.github.sachesi.locus ID for software centers, moves its repository and issue links to meridian-de/locus, and ships freshly captured screenshots of the Processes, CPU, Memory, GPU, and Startup pages.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-13">
       <description>
         <p>Locus now builds its interface on meridian-toolkit and meridian-desktop with a redrawn application icon and toned-down branding palette. Per-process readings collect only the fields shown on the active page, and process signals use pidfd file descriptors so a recycled PID cannot receive a signal meant for another process. Jumping to a process reveals it inside collapsed app and tree rows, the Services page refreshes while open, narrow windows keep search reachable, and the Russian and Ukrainian translations are complete.</p>

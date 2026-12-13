@@ -4,10 +4,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: locus 0.3.0\n"
+"Project-Id-Version: locus 0.3.1\n"
 "Report-Msgid-Bugs-To: https://github.com/meridian-de/locus/issues\n"
-"POT-Creation-Date: 2026-12-13 11:03+0200\n"
-"PO-Revision-Date: 2026-12-13 01:17+0200\n"
+"POT-Creation-Date: 2026-12-13 11:46+0200\n"
+"PO-Revision-Date: 2026-12-13 11:47+0200\n"
 "Last-Translator: sachesi <xsachesi@pm.me>\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -130,6 +130,18 @@ msgstr "sachesi"
 
 #: data/org.meridian.Locus.metainfo.xml:66
 msgid ""
+"Locus switches its application ID to org.meridian.Locus while declaring the "
+"previous io.github.sachesi.locus ID for software centers, moves its "
+"repository and issue links to meridian-de/locus, and ships freshly captured "
+"screenshots of the Processes, CPU, Memory, GPU, and Startup pages."
+msgstr ""
+"Locus переходит на идентификатор приложения org.meridian.Locus с указанием "
+"прежнего io.github.sachesi.locus для центров приложений, переносит ссылки на "
+"репозиторий и трекер ошибок на meridian-de/locus и поставляется с заново "
+"снятыми снимками страниц «Процессы», ЦП, памяти, видеокарты и «Автозапуск»."
+
+#: data/org.meridian.Locus.metainfo.xml:71
+msgid ""
 "Locus now builds its interface on meridian-toolkit and meridian-desktop with "
 "a redrawn application icon and toned-down branding palette. Per-process "
 "readings collect only the fields shown on the active page, and process "
@@ -148,7 +160,7 @@ msgstr ""
 "обновляется пока открыта, поиск остаётся доступным в узких окнах, а русский "
 "и украинский переводы завершены."
 
-#: data/org.meridian.Locus.metainfo.xml:71
+#: data/org.meridian.Locus.metainfo.xml:76
 msgid ""
 "Locus is laid out anew around a sidebar. Each device now has a page of its "
 "own and a graph in the sidebar, colored by kind, with its model and live "
@@ -172,7 +184,7 @@ msgstr ""
 "страница умещается в окне шириной 360 пикселей, а боковая панель выдвигается "
 "поверх страницы."
 
-#: data/org.meridian.Locus.metainfo.xml:76
+#: data/org.meridian.Locus.metainfo.xml:81
 msgid ""
 "Locus does much less work to stay open. Reading the processes costs a "
 "fraction of what it did, file systems are read only while their page is "
@@ -193,7 +205,7 @@ msgstr ""
 "использовать видеокарту, может показаться в столбце ГП лишь через несколько "
 "обновлений."
 
-#: data/org.meridian.Locus.metainfo.xml:81
+#: data/org.meridian.Locus.metainfo.xml:86
 msgid ""
 "The first release: running apps and processes with their processor, memory, "
 "disk and graphics card use, which can be ended, killed, stopped and "

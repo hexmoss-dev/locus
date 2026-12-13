@@ -6,9 +6,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: locus 0.3.0\n"
+"Project-Id-Version: locus 0.3.1\n"
 "Report-Msgid-Bugs-To: https://github.com/meridian-de/locus/issues\n"
-"POT-Creation-Date: 2026-12-13 11:03+0200\n"
+"POT-Creation-Date: 2026-12-13 11:46+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -110,6 +110,14 @@ msgstr ""
 
 #: data/org.meridian.Locus.metainfo.xml:66
 msgid ""
+"Locus switches its application ID to org.meridian.Locus while declaring the "
+"previous io.github.sachesi.locus ID for software centers, moves its "
+"repository and issue links to meridian-de/locus, and ships freshly captured "
+"screenshots of the Processes, CPU, Memory, GPU, and Startup pages."
+msgstr ""
+
+#: data/org.meridian.Locus.metainfo.xml:71
+msgid ""
 "Locus now builds its interface on meridian-toolkit and meridian-desktop with "
 "a redrawn application icon and toned-down branding palette. Per-process "
 "readings collect only the fields shown on the active page, and process "
@@ -120,7 +128,7 @@ msgid ""
 "complete."
 msgstr ""
 
-#: data/org.meridian.Locus.metainfo.xml:71
+#: data/org.meridian.Locus.metainfo.xml:76
 msgid ""
 "Locus is laid out anew around a sidebar. Each device now has a page of its "
 "own and a graph in the sidebar, colored by kind, with its model and live "
@@ -133,7 +141,7 @@ msgid ""
 "window 360 pixels wide, with the sidebar sliding over the page."
 msgstr ""
 
-#: data/org.meridian.Locus.metainfo.xml:76
+#: data/org.meridian.Locus.metainfo.xml:81
 msgid ""
 "Locus does much less work to stay open. Reading the processes costs a "
 "fraction of what it did, file systems are read only while their page is "
@@ -145,7 +153,7 @@ msgid ""
 "updates to show it in the GPU column."
 msgstr ""
 
-#: data/org.meridian.Locus.metainfo.xml:81
+#: data/org.meridian.Locus.metainfo.xml:86
 msgid ""
 "The first release: running apps and processes with their processor, memory, "
 "disk and graphics card use, which can be ended, killed, stopped and "
