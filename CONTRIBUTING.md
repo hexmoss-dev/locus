@@ -10,14 +10,17 @@ Before a change goes in:
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
   `fix:`, `feat:`, `perf:`, `docs:` and so on, with a subject that says what changed for
   someone using Locus.
-- Every string the user sees goes through `gettext`. `just po` updates the catalogs in
-  `po/`, and a change that adds strings brings their translations along where it can.
+- Every string the user sees goes through `tr!` and lives in `locale/en-US/locus.ftl`,
+  with matching translations in `locale/ru/locus.ftl` and `locale/uk/locus.ftl`.
+  `tests/catalog.rs` checks message parity, variable names, and unused keys.
 
 ## Where things are
 
-    build.rs                   rebuilds when LOCUS_LOCALEDIR changes
-    src/main.rs                locale setup, About and Shortcuts metadata, and Program startup
-    src/config.rs              application ID, gettext package name, and compiled locale path
+    src/main.rs                numeric locale setup, About and Shortcuts metadata, and Program startup
+    src/config.rs              application ID
+    src/i18n.rs                Fluent catalog and tr! macro backed by meridian-i18n
+    locale/                    Fluent message catalogs (en-US built in, ru and uk installed)
+    tests/catalog.rs           catalog syntax, key/variable parity, and plural tests
     src/app.rs                 LocusApp state, background sampling, D-Bus actions, and dialogs
     src/settings.rs            KeyFile persistence under $XDG_CONFIG_HOME/io.github.meridian_de.locus/
     src/state.rs               ring-buffered metric history, active page, sorting, and messages
@@ -52,18 +55,17 @@ still has the start time recorded when it was listed, so a reused PID is never s
 
 ## Running
 
-    just run            # debug build with translations from target/locale
-    just check          # fmt, clippy -D warnings, desktop/metainfo validators, PO checks
-    just test           # unit and AppDriver tests
+    just run            # debug build with translations from locale/
+    just check          # fmt, clippy -D warnings, desktop and metainfo validators
+    just test           # unit, catalog, and AppDriver tests
     just deny           # advisories, licenses, and sources of dependencies
     just bench          # reading cost against a load of 500 processes
 
 The parser tests run on fixtures; the sampler and details tests also read the running
 machine's `/proc` and signal a short-lived `sleep` child.
 
-User-visible strings use `{name}` placeholders filled in with `str::replace`; a string in a
-`gettext` call stays on one line so `xgettext` extracts the exact literal. `just pot`
-regenerates `po/locus.pot` from the Rust sources, the desktop entry, and the metainfo, and
-`just po` merges it into every `po/<lang>.po`. A new language is a new line in `po/LINGUAS`
-plus its `.po` file. `just install` compiles the catalogs and merges desktop and metainfo
-translations with `msgfmt`.
+User-visible strings use Fluent catalogs under `locale/<lang>/locus.ftl` through the `tr!`
+macro in `src/i18n.rs`. English (`locale/en-US/locus.ftl`) is compiled into the binary as
+the fallback, and translated `.ftl` files are installed under `share/locale/<lang>/locus.ftl`.
+Desktop entry and AppStream metainfo translations live inline in
+`data/io.github.meridian_de.locus.desktop` and `data/io.github.meridian_de.locus.metainfo.xml`.

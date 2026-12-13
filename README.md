@@ -62,7 +62,7 @@ On Fedora, install from the `sachesi/meridian` Copr repository:
     sudo just install                   # prefix /usr/local
     just prefix=$HOME/.local build install
 
-Building requires Rust 1.92 or newer, `just`, `gcc`, `gettext`, and development headers for
+Building requires Rust 1.92 or newer, `just`, `gcc`, and development headers for
 `fontconfig`, `wayland-client`, and `xkbcommon`. Running requires a Wayland session, a
 Vulkan loader, and `meridian-picture-loader`. `just run` starts the debug build without
 installing it, and `just uninstall` removes what `install` put in place, with the same

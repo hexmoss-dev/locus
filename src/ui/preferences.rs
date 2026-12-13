@@ -2,7 +2,7 @@
 
 use crate::settings::{GraphRange, Settings};
 use crate::state::Message;
-use gettextrs::gettext;
+use crate::tr;
 use meridian_toolkit::{View, combo_row, section, settings_dialog, switch_row};
 
 const INTERVALS: [u32; 4] = [1, 2, 5, 10];
@@ -10,7 +10,7 @@ const INTERVALS: [u32; 4] = [1, 2, 5, 10];
 pub fn dialog(settings: &Settings) -> View<Message> {
     let interval_labels: Vec<String> = INTERVALS
         .iter()
-        .map(|s| format!("{s} {}", gettext("s")))
+        .map(|s| tr!("unit-seconds", value = s))
         .collect();
     let res_idx = INTERVALS
         .iter()
@@ -22,9 +22,9 @@ pub fn dialog(settings: &Settings) -> View<Message> {
         .unwrap_or(1);
 
     let range_labels = vec![
-        gettext("1 minute"),
-        gettext("2 minutes"),
-        gettext("5 minutes"),
+        tr!("range-1-minute"),
+        tr!("range-2-minutes"),
+        tr!("range-5-minutes"),
     ];
     let range_idx = match settings.graph_range {
         GraphRange::OneMinute => 0,
@@ -32,27 +32,27 @@ pub fn dialog(settings: &Settings) -> View<Message> {
         GraphRange::FiveMinutes => 2,
     };
 
-    let sampling = section(gettext("Sampling")).rows([
+    let sampling = section(tr!("prefs-sampling")).rows([
         View::from(
             combo_row(
-                gettext("Performance Interval"),
+                tr!("prefs-performance-interval"),
                 &interval_labels,
                 res_idx,
                 |idx| Message::SetResourcesInterval(INTERVALS.get(idx).copied().unwrap_or(2)),
             )
-            .subtitle(gettext("Seconds between updates on performance pages")),
+            .subtitle(tr!("prefs-performance-interval-desc")),
         ),
         View::from(
             combo_row(
-                gettext("Processes Interval"),
+                tr!("prefs-processes-interval"),
                 &interval_labels,
                 proc_idx,
                 |idx| Message::SetProcessesInterval(INTERVALS.get(idx).copied().unwrap_or(2)),
             )
-            .subtitle(gettext("Seconds between updates on the Processes page")),
+            .subtitle(tr!("prefs-processes-interval-desc")),
         ),
         View::from(combo_row(
-            gettext("Graph History"),
+            tr!("prefs-graph-history"),
             &range_labels,
             range_idx,
             |idx| {
@@ -65,28 +65,26 @@ pub fn dialog(settings: &Settings) -> View<Message> {
         )),
     ]);
 
-    let display = section(gettext("Display")).rows([
+    let display = section(tr!("prefs-display")).rows([
         View::from(
             switch_row(
-                gettext("Binary Units"),
+                tr!("prefs-binary-units"),
                 settings.binary_units,
                 Message::SetBinaryUnits(!settings.binary_units),
             )
-            .subtitle(gettext(
-                "Count sizes in 1024s (KiB, MiB, GiB) instead of 1000s",
-            )),
+            .subtitle(tr!("prefs-binary-units-desc")),
         ),
         View::from(
             switch_row(
-                gettext("All Users' Processes"),
+                tr!("prefs-all-users"),
                 settings.show_all_processes,
                 Message::SetShowAllProcesses(!settings.show_all_processes),
             )
-            .subtitle(gettext("Show processes owned by every user on the system")),
+            .subtitle(tr!("prefs-all-users-desc")),
         ),
     ]);
 
-    settings_dialog(gettext("Preferences"), Message::ClosePreferences)
-        .page(gettext("General"), [sampling, display])
+    settings_dialog(tr!("preferences"), Message::ClosePreferences)
+        .page(tr!("prefs-general"), [sampling, display])
         .into()
 }

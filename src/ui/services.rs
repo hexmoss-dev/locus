@@ -4,7 +4,7 @@
 use crate::format;
 use crate::state::{Message, ServiceFilter, ServiceRow, ServiceSort, ServiceSortColumn};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope};
-use gettextrs::{gettext, ngettext};
+use crate::tr;
 use meridian_toolkit::{
     Align, BadgeKind, Font, Insets, MenuItem, Page, Sorted, TableColumn, View, WidgetAccess,
     WidgetInput, WidgetLayout, WidgetLook, badge, banner, button, column, dropdown, empty_state,
@@ -83,10 +83,10 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
     let scope_idx = usize::from(props.scope == ServiceScope::User);
 
     let filter_choices = vec![
-        gettext("All"),
-        gettext("Running"),
-        gettext("Failed"),
-        gettext("Inactive"),
+        tr!("filter-all"),
+        tr!("status-running"),
+        tr!("status-failed"),
+        tr!("status-inactive"),
     ];
     let filter_idx = match props.filter {
         ServiceFilter::All => 0,
@@ -104,18 +104,18 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
     })
     .flat();
 
-    let search_btn = icon_button("system-search-symbolic", gettext("Search"))
-        .on_press(Message::ToggleServiceSearch);
+    let search_btn =
+        icon_button("system-search-symbolic", tr!("search")).on_press(Message::ToggleServiceSearch);
 
     let content: View<Message> = if let Some(err) = props.error {
-        empty_state("dialog-error-symbolic", gettext("Services Unavailable"))
+        empty_state("dialog-error-symbolic", tr!("services-unavailable"))
             .description(err.to_owned())
             .into()
     } else if props.loading && props.all_rows.is_empty() {
-        empty_state("system-run-symbolic", gettext("Loading Services…")).into()
+        empty_state("system-run-symbolic", tr!("services-loading")).into()
     } else if props.visible_rows.is_empty() {
-        empty_state("system-search-symbolic", gettext("No Matching Services"))
-            .description(gettext("Try clearing the filter or search query"))
+        empty_state("system-search-symbolic", tr!("services-no-match-title"))
+            .description(tr!("services-no-match-desc"))
             .into()
     } else {
         build_table(&props)
@@ -123,17 +123,21 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
 
     let mut page = Page::new(content)
         .key("services")
-        .title(gettext("Services"));
+        .title(tr!("page-services"));
 
     let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
-        let switcher = view_switcher([gettext("System"), gettext("User")], scope_idx, |picked| {
-            Message::SetServiceScope(if picked == 1 {
-                ServiceScope::User
-            } else {
-                ServiceScope::System
-            })
-        });
+        let switcher = view_switcher(
+            [tr!("nav-system"), tr!("scope-user")],
+            scope_idx,
+            |picked| {
+                Message::SetServiceScope(if picked == 1 {
+                    ServiceScope::User
+                } else {
+                    ServiceScope::System
+                })
+            },
+        );
         pinned_items.push(
             meridian_toolkit::row![switcher, filter_dd]
                 .spacing(8.0)
@@ -144,8 +148,8 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
         page = page.action(search_btn);
     } else {
         for (idx, (name, sc)) in [
-            (gettext("System"), ServiceScope::System),
-            (gettext("User"), ServiceScope::User),
+            (tr!("nav-system"), ServiceScope::System),
+            (tr!("scope-user"), ServiceScope::User),
         ]
         .into_iter()
         .enumerate()
@@ -161,16 +165,11 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
         page = page.action(filter_dd).action(search_btn);
     }
     if failed > 0 && props.filter != ServiceFilter::Failed {
-        let msg = ngettext(
-            "{n} service failed",
-            "{n} services failed",
-            u32::try_from(failed).unwrap_or(u32::MAX),
-        )
-        .replace("{n}", &failed.to_string());
+        let msg = tr!("services-failed", count = failed);
         pinned_items.push(
             banner(msg)
                 .action(
-                    gettext("Show Failed"),
+                    tr!("services-show-failed"),
                     Message::SetServiceFilter(ServiceFilter::Failed),
                 )
                 .into(),
@@ -179,7 +178,7 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
     if props.search_open {
         let field = search_entry(
             props.search_query,
-            gettext("Filter services by unit or description…"),
+            tr!("services-search-placeholder"),
             Message::ServiceSearchChanged,
         )
         .autofocus();
@@ -195,17 +194,17 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
 fn build_table(props: &ServicesProps<'_>) -> View<Message> {
     let mut col_kinds = vec![ServiceSortColumn::Name, ServiceSortColumn::State];
     let mut columns = vec![
-        TableColumn::new(gettext("Service")).fill(),
-        TableColumn::new(gettext("State")).width(116.0),
+        TableColumn::new(tr!("column-service")).fill(),
+        TableColumn::new(tr!("column-state")).width(116.0),
     ];
     if props.content_width >= 560.0 {
         col_kinds.push(ServiceSortColumn::Startup);
-        columns.push(TableColumn::new(gettext("Startup")).width(96.0));
+        columns.push(TableColumn::new(tr!("page-startup")).width(96.0));
     }
     if props.content_width >= 660.0 {
         col_kinds.push(ServiceSortColumn::Memory);
         columns.push(
-            TableColumn::new(gettext("Memory"))
+            TableColumn::new(tr!("device-memory"))
                 .width(92.0)
                 .align(Align::End)
                 .sort_desc_first(),
@@ -324,24 +323,24 @@ fn service_context_menu(scope: ServiceScope, item: &ServiceRow) -> View<Message>
     let is_static = item.state.file_state == "static" || item.state.file_state.is_empty();
 
     let mut lifecycle = vec![MenuItem::new(
-        gettext("Details"),
+        tr!("action-details"),
         Message::OpenServiceDetails(unit.clone()),
     )];
     if is_active {
         lifecycle.push(MenuItem::new(
-            gettext("Restart"),
+            tr!("action-restart"),
             Message::RunServiceAction(scope, unit.clone(), ServiceAction::Restart),
         ));
         lifecycle.push(
             MenuItem::new(
-                gettext("Stop"),
+                tr!("action-stop"),
                 Message::RunServiceAction(scope, unit.clone(), ServiceAction::Stop),
             )
             .destructive(),
         );
     } else {
         lifecycle.push(MenuItem::new(
-            gettext("Start"),
+            tr!("action-start"),
             Message::RunServiceAction(scope, unit.clone(), ServiceAction::Start),
         ));
     }
@@ -350,12 +349,12 @@ fn service_context_menu(scope: ServiceScope, item: &ServiceRow) -> View<Message>
     if !is_static {
         if is_enabled {
             boot_items.push(MenuItem::new(
-                gettext("Disable at Boot"),
+                tr!("action-disable-at-boot"),
                 Message::RunServiceAction(scope, unit.clone(), ServiceAction::Disable),
             ));
         } else {
             boot_items.push(MenuItem::new(
-                gettext("Enable at Boot"),
+                tr!("action-enable-at-boot"),
                 Message::RunServiceAction(scope, unit.clone(), ServiceAction::Enable),
             ));
         }
@@ -363,12 +362,12 @@ fn service_context_menu(scope: ServiceScope, item: &ServiceRow) -> View<Message>
 
     let logs = vec![
         MenuItem::new(
-            gettext("View Full Log…"),
+            tr!("action-view-full-log"),
             Message::OpenFullLog(scope, unit.clone()),
         ),
         MenuItem::new(
-            gettext("Copy Unit Name"),
-            Message::CopyText(unit, gettext("Unit name copied")),
+            tr!("action-copy-unit-name"),
+            Message::CopyText(unit, tr!("toast-unit-name-copied")),
         ),
     ];
 

@@ -6,9 +6,9 @@ use crate::process_details;
 use crate::settings::GraphRange;
 use crate::state::{DetailsTab, FullLogModal, History, Message, PageId, ProcessRow, ServiceRow};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope, ServiceDetails};
+use crate::tr;
 use crate::ui::graph;
 use crate::ui::palette::Palette;
-use gettextrs::gettext;
 use meridian_toolkit::{
     Align, Axis, BadgeKind, Font, Insets, View, WidgetInput, WidgetLayout, WidgetLook, badge,
     button, card_list, column, dialog, empty_state, label, list_row, log_view, row, scroll,
@@ -40,10 +40,8 @@ pub fn view(props: DetailsProps<'_>) -> View<Message> {
 
 fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
     let Some(proc) = props.selected_process else {
-        return empty_state("view-list-symbolic", gettext("No Process Selected"))
-            .description(gettext(
-                "Select a process to inspect its activity, threads, and files",
-            ))
+        return empty_state("view-list-symbolic", tr!("details-no-process-title"))
+            .description(tr!("details-no-process-desc"))
             .margin(Insets::all(16.0))
             .into();
     };
@@ -56,10 +54,10 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
     };
     let tabs = view_switcher(
         [
-            gettext("Overview"),
-            gettext("Threads"),
-            gettext("Files"),
-            gettext("Network"),
+            tr!("details-tab-overview"),
+            tr!("details-tab-threads"),
+            tr!("details-tab-files"),
+            tr!("link-network"),
         ],
         tab_idx,
         |picked| {
@@ -76,7 +74,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
     let mut actions: Vec<View<Message>> = Vec::new();
     if proc.stopped {
         actions.push(
-            button(gettext("Continue"))
+            button(tr!("action-continue"))
                 .on_press(Message::SendSignalImmediate {
                     pids: pids.clone(),
                     name: proc.name.clone(),
@@ -86,7 +84,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
         );
     } else {
         actions.push(
-            button(gettext("Stop"))
+            button(tr!("action-stop"))
                 .on_press(Message::SendSignalImmediate {
                     pids: pids.clone(),
                     name: proc.name.clone(),
@@ -96,7 +94,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
         );
     }
     actions.push(
-        button(gettext("End"))
+        button(tr!("action-end"))
             .destructive()
             .on_press(Message::AskSignalProcess {
                 pids: pids.clone(),
@@ -106,7 +104,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
             .into(),
     );
     actions.push(
-        button(gettext("Kill"))
+        button(tr!("action-kill"))
             .destructive()
             .on_press(Message::AskSignalProcess {
                 pids: pids.clone(),
@@ -164,7 +162,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
 
     let graphs = wrap_box([
         graph::mini_chart(
-            gettext("CPU"),
+            tr!("device-cpu"),
             format::percent(proc.cpu, 1),
             &cpu_pts,
             100.0,
@@ -173,7 +171,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
             props.palette.cpu,
         ),
         graph::mini_chart(
-            gettext("Memory"),
+            tr!("device-memory"),
             format::size(proc.memory),
             &mem_pts,
             100.0,
@@ -187,28 +185,28 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
 
     let mut info_rows: Vec<View<Message>> = Vec::new();
     if let Some(pid) = proc.pid {
-        info_rows.push(kv_row(gettext("PID"), pid.to_string(), true));
+        info_rows.push(kv_row(tr!("column-pid"), pid.to_string(), true));
     } else {
         info_rows.push(kv_row(
-            gettext("Processes"),
+            tr!("page-processes"),
             proc.pids.len().to_string(),
             false,
         ));
     }
-    info_rows.push(kv_row(gettext("User"), proc.user.clone(), true));
+    info_rows.push(kv_row(tr!("scope-user"), proc.user.clone(), true));
 
     if let Some(det) = props.process_details {
         info_rows.push(kv_row(
-            gettext("Threads"),
+            tr!("details-tab-threads"),
             det.threads_count.to_string(),
             false,
         ));
         if let Some(secs) = det.running_for {
-            info_rows.push(kv_row(gettext("Running"), format::uptime(secs), false));
+            info_rows.push(kv_row(tr!("status-running"), format::uptime(secs), false));
         }
-        info_rows.push(kv_row(gettext("Nice"), det.nice.to_string(), false));
+        info_rows.push(kv_row(tr!("details-nice"), det.nice.to_string(), false));
         if let Some(unit) = &det.unit {
-            info_rows.push(kv_row(gettext("Unit"), unit.clone(), true));
+            info_rows.push(kv_row(tr!("details-unit"), unit.clone(), true));
         }
     }
 
@@ -224,35 +222,35 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
         ]
         .align(Align::Fill, Align::Start)
         .padding(Insets::all(10.0));
-        parts.push(section(gettext("Command")).rows([cmd_card]).into());
+        parts.push(section(tr!("details-command")).rows([cmd_card]).into());
     }
 
     // Quick scheduling priority controls.
     if let Some(det) = props.process_details {
         let pids = proc.pids.clone();
         let prio_buttons: Vec<View<Message>> = vec![
-            button(gettext("High"))
+            button(tr!("priority-high"))
                 .on_press(Message::SetNice {
                     pids: pids.clone(),
                     nice: -5,
                 })
                 .into(),
-            button(gettext("Normal"))
+            button(tr!("priority-normal"))
                 .on_press(Message::SetNice {
                     pids: pids.clone(),
                     nice: 0,
                 })
                 .into(),
-            button(gettext("Low"))
+            button(tr!("priority-low"))
                 .on_press(Message::SetNice {
                     pids: pids.clone(),
                     nice: 10,
                 })
                 .into(),
             button(if det.in_background {
-                gettext("Foreground")
+                tr!("priority-foreground")
             } else {
-                gettext("Background")
+                tr!("priority-background")
             })
             .on_press(Message::SetIdlePriority {
                 pids,
@@ -261,7 +259,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
             .into(),
         ];
         parts.push(
-            section(gettext("Priority"))
+            section(tr!("details-priority"))
                 .content(wrap_box(prio_buttons).spacing(6.0))
                 .into(),
         );
@@ -272,10 +270,10 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
 
 fn process_threads(details: Option<&process_details::Details>) -> View<Message> {
     let Some(det) = details else {
-        return empty_state("system-run-symbolic", gettext("Loading Threads…")).into();
+        return empty_state("system-run-symbolic", tr!("details-loading-threads")).into();
     };
     if det.threads.is_empty() {
-        return empty_state("system-run-symbolic", gettext("No Threads")).into();
+        return empty_state("system-run-symbolic", tr!("details-no-threads")).into();
     }
     let rows: Vec<View<Message>> = det
         .threads
@@ -292,15 +290,15 @@ fn process_threads(details: Option<&process_details::Details>) -> View<Message> 
 
 fn process_files(details: Option<&process_details::Details>) -> View<Message> {
     let Some(det) = details else {
-        return empty_state("folder-symbolic", gettext("Loading Open Files…")).into();
+        return empty_state("folder-symbolic", tr!("details-loading-files")).into();
     };
     let Some(files) = &det.files else {
-        return empty_state("dialog-password-symbolic", gettext("Permission Denied"))
-            .description(gettext("Cannot inspect open files for this process"))
+        return empty_state("dialog-password-symbolic", tr!("permission-denied"))
+            .description(tr!("details-files-denied"))
             .into();
     };
     if files.is_empty() {
-        return empty_state("folder-symbolic", gettext("No Open Files")).into();
+        return empty_state("folder-symbolic", tr!("details-no-files")).into();
     }
     let rows: Vec<View<Message>> = files
         .iter()
@@ -331,15 +329,15 @@ fn process_files(details: Option<&process_details::Details>) -> View<Message> {
 
 fn process_network(details: Option<&process_details::Details>) -> View<Message> {
     let Some(det) = details else {
-        return empty_state("network-wired-symbolic", gettext("Loading Connections…")).into();
+        return empty_state("network-wired-symbolic", tr!("details-loading-connections")).into();
     };
     let Some(sockets) = &det.sockets else {
-        return empty_state("dialog-password-symbolic", gettext("Permission Denied"))
-            .description(gettext("Cannot inspect network sockets for this process"))
+        return empty_state("dialog-password-symbolic", tr!("permission-denied"))
+            .description(tr!("details-sockets-denied"))
             .into();
     };
     if sockets.is_empty() {
-        return empty_state("network-wired-symbolic", gettext("No Open Sockets")).into();
+        return empty_state("network-wired-symbolic", tr!("details-no-sockets")).into();
     }
     let rows: Vec<View<Message>> = sockets
         .iter()
@@ -347,11 +345,11 @@ fn process_network(details: Option<&process_details::Details>) -> View<Message> 
         .map(|s| {
             let endpoint = format!("{} → {}", s.local, s.remote);
             let state_text = match s.state {
-                1 => gettext("Established"),
-                10 => gettext("Listening"),
-                6 => gettext("Time wait"),
-                8 => gettext("Close wait"),
-                _ => format!("{} {}", gettext("State"), s.state),
+                1 => tr!("socket-established"),
+                10 => tr!("socket-listening"),
+                6 => tr!("socket-time-wait"),
+                8 => tr!("socket-close-wait"),
+                _ => format!("{} {}", tr!("column-state"), s.state),
             };
             column![
                 label(endpoint)
@@ -374,8 +372,8 @@ fn process_network(details: Option<&process_details::Details>) -> View<Message> 
 
 fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
     let Some(svc) = props.selected_service else {
-        return empty_state("system-run-symbolic", gettext("No Service Selected"))
-            .description(gettext("Select a service to view its status and logs"))
+        return empty_state("system-run-symbolic", tr!("details-no-service-title"))
+            .description(tr!("details-no-service-desc"))
             .margin(Insets::all(16.0))
             .into();
     };
@@ -396,7 +394,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
     let mut action_btns: Vec<View<Message>> = Vec::new();
     if is_active {
         action_btns.push(
-            button(gettext("Restart"))
+            button(tr!("action-restart"))
                 .on_press(Message::RunServiceAction(
                     scope,
                     unit.clone(),
@@ -405,7 +403,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
                 .into(),
         );
         action_btns.push(
-            button(gettext("Stop"))
+            button(tr!("action-stop"))
                 .destructive()
                 .on_press(Message::RunServiceAction(
                     scope,
@@ -416,7 +414,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         );
     } else {
         action_btns.push(
-            button(gettext("Start"))
+            button(tr!("action-start"))
                 .suggested()
                 .on_press(Message::RunServiceAction(
                     scope,
@@ -428,9 +426,9 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
     }
     if !is_static {
         let (lbl, act) = if is_enabled {
-            (gettext("Disable"), ServiceAction::Disable)
+            (tr!("action-disable"), ServiceAction::Disable)
         } else {
-            (gettext("Enable"), ServiceAction::Enable)
+            (tr!("action-enable"), ServiceAction::Enable)
         };
         action_btns.push(
             button(lbl)
@@ -445,10 +443,10 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         format!("{} ({})", svc.state.active, svc.state.sub)
     };
     let mut info_rows = vec![
-        kv_row(gettext("Unit"), unit.clone(), true),
-        kv_row(gettext("State"), state_display, false),
+        kv_row(tr!("details-unit"), unit.clone(), true),
+        kv_row(tr!("column-state"), state_display, false),
         kv_row(
-            gettext("Startup"),
+            tr!("page-startup"),
             if svc.state.file_state.is_empty() {
                 "—".to_owned()
             } else {
@@ -460,21 +458,25 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
 
     if let Some(det) = props.service_details {
         if det.main_pid > 0 {
-            info_rows.push(kv_row(gettext("Main PID"), det.main_pid.to_string(), true));
+            info_rows.push(kv_row(
+                tr!("details-main-pid"),
+                det.main_pid.to_string(),
+                true,
+            ));
         }
         if let Some(mem) = det.memory_current {
-            info_rows.push(kv_row(gettext("Memory"), format::size(mem), false));
+            info_rows.push(kv_row(tr!("device-memory"), format::size(mem), false));
         }
         if let Some(dur) = det.start_time {
             info_rows.push(kv_row(
-                gettext("Start Time"),
+                tr!("details-start-time"),
                 format::seconds(dur.as_secs_f64()),
                 false,
             ));
         }
         if !det.fragment_path.is_empty() {
             info_rows.push(kv_row(
-                gettext("Unit File"),
+                tr!("details-unit-file"),
                 det.fragment_path.clone(),
                 true,
             ));
@@ -482,7 +484,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
     }
 
     let log_text = if props.service_log.trim().is_empty() {
-        gettext("No recent log entries")
+        tr!("details-no-recent-logs")
     } else {
         props.service_log.to_owned()
     };
@@ -491,7 +493,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         log_view::<Message>(&log_text)
             .min_height(140.0)
             .max_height(220.0),
-        button(gettext("View Full Log…")).on_press(Message::OpenFullLog(scope, unit)),
+        button(tr!("action-view-full-log")).on_press(Message::OpenFullLog(scope, unit)),
     ]
     .spacing(8.0);
 
@@ -513,7 +515,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
             .align(Align::Start, Align::Center),
         wrap_box(action_btns).spacing(6.0),
         card_list(info_rows),
-        section(gettext("Recent Log")).content(recent_log),
+        section(tr!("details-recent-log")).content(recent_log),
     ]
     .spacing(12.0)
     .padding(Insets::xy(12.0, 14.0))
@@ -524,11 +526,13 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
 pub fn full_log_dialog(modal: &FullLogModal) -> View<Message> {
     let field = search_entry(
         &modal.query,
-        gettext("Find in log…"),
+        tr!("log-find-placeholder"),
         Message::FullLogSearchChanged,
     );
-    let copy_btn = button(gettext("Copy Log"))
-        .on_press(Message::CopyText(modal.text.clone(), gettext("Log copied")));
+    let copy_btn = button(tr!("action-copy-log")).on_press(Message::CopyText(
+        modal.text.clone(),
+        tr!("toast-log-copied"),
+    ));
 
     let mut viewer = log_view::<Message>(&modal.text)
         .line_numbers()
@@ -547,7 +551,7 @@ pub fn full_log_dialog(modal: &FullLogModal) -> View<Message> {
     .padding(Insets::all(16.0));
 
     dialog(
-        format!("{}: {}", modal.unit, gettext("Log")),
+        format!("{}: {}", modal.unit, tr!("log-title")),
         Message::CloseFullLog,
         body,
     )
