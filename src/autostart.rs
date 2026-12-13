@@ -314,8 +314,8 @@ mod tests {
     #[test]
     fn unit_names_escape_dashes() {
         assert_eq!(
-            unit_of("io.github.sachesi.locus-helper"),
-            "app-io.github.sachesi.locus\\x2dhelper@autostart.service"
+            unit_of("org.meridian.Locus-helper"),
+            "app-org.meridian.Locus\\x2dhelper@autostart.service"
         );
     }
 }
