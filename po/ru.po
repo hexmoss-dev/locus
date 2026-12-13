@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: locus 0.3.0\n"
-"Report-Msgid-Bugs-To: https://github.com/sachesi/locus/issues\n"
-"POT-Creation-Date: 2026-12-13 01:16+0200\n"
+"Report-Msgid-Bugs-To: https://github.com/meridian-de/locus/issues\n"
+"POT-Creation-Date: 2026-12-13 01:27+0200\n"
 "PO-Revision-Date: 2026-12-13 01:17+0200\n"
 "Last-Translator: sachesi <xsachesi@pm.me>\n"
 "Language-Team: Russian\n"
@@ -17,26 +17,26 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
 
-#: data/io.github.sachesi.locus.desktop:2
-#: data/io.github.sachesi.locus.metainfo.xml:6
+#: data/io.github.meridian_de.locus.desktop:2
+#: data/io.github.meridian_de.locus.metainfo.xml:6
 msgid "Locus"
 msgstr "Locus"
 
-#: data/io.github.sachesi.locus.desktop:3
+#: data/io.github.meridian_de.locus.desktop:3
 msgid "System Monitor"
 msgstr "Системный монитор"
 
-#: data/io.github.sachesi.locus.desktop:4
-#: data/io.github.sachesi.locus.metainfo.xml:7 src/main.rs:46
+#: data/io.github.meridian_de.locus.desktop:4
+#: data/io.github.meridian_de.locus.metainfo.xml:7 src/main.rs:46
 #, no-c-format
 msgid "Watch resources and end processes"
 msgstr "Следите за ресурсами и завершайте процессы"
 
-#: data/io.github.sachesi.locus.desktop:11
+#: data/io.github.meridian_de.locus.desktop:11
 msgid "process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;"
 msgstr "process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процесс;задача;диспетчер;завершить;процессор;память;подкачка;сеть;диск;нагрузка;"
 
-#: data/io.github.sachesi.locus.metainfo.xml:9
+#: data/io.github.meridian_de.locus.metainfo.xml:9
 msgid ""
 "Locus is a system monitor for Wayland desktops. It lists the running apps "
 "and processes with what each takes of the processor, the memory, the disks "
@@ -46,7 +46,7 @@ msgstr ""
 "запущенные приложения и процессы, долю каждого в использовании процессора, "
 "памяти, дисков и видеокарты, а также строит графики для всей системы."
 
-#: data/io.github.sachesi.locus.metainfo.xml:11
+#: data/io.github.meridian_de.locus.metainfo.xml:11
 msgid ""
 "Running apps with their processes, and every other process, tinted by what "
 "each uses, sorted by any column and searchable by name, command line or ID"
@@ -55,14 +55,14 @@ msgstr ""
 "по потреблению, с сортировкой по любому столбцу и поиском по имени, "
 "командной строке или ID"
 
-#: data/io.github.sachesi.locus.metainfo.xml:12
+#: data/io.github.meridian_de.locus.metainfo.xml:12
 msgid ""
 "End, kill, stop and continue a process, or end an app with all its processes"
 msgstr ""
 "Завершение, принудительное завершение, остановка и продолжение процесса или "
 "завершение приложения со всеми его процессами"
 
-#: data/io.github.sachesi.locus.metainfo.xml:13
+#: data/io.github.meridian_de.locus.metainfo.xml:13
 msgid ""
 "A pane with the threads, open files, network connections and priority of "
 "what is selected"
@@ -70,7 +70,7 @@ msgstr ""
 "Панель с потоками, открытыми файлами, сетевыми соединениями и приоритетом "
 "выбранного"
 
-#: data/io.github.sachesi.locus.metainfo.xml:14
+#: data/io.github.meridian_de.locus.metainfo.xml:14
 msgid ""
 "Services of the machine and the user, which can be started, stopped and "
 "restarted, with their logs"
@@ -78,7 +78,7 @@ msgstr ""
 "Службы машины и пользователя, которые можно запускать, останавливать и "
 "перезапускать, с их журналами"
 
-#: data/io.github.sachesi.locus.metainfo.xml:15
+#: data/io.github.meridian_de.locus.metainfo.xml:15
 msgid ""
 "Apps that start with the session, how long the last boot took and the "
 "services that took longest"
@@ -86,7 +86,7 @@ msgstr ""
 "Приложения, запускаемые вместе с сеансом, длительность последней загрузки и "
 "самые долгие службы"
 
-#: data/io.github.sachesi.locus.metainfo.xml:16
+#: data/io.github.meridian_de.locus.metainfo.xml:16
 msgid ""
 "A page and a small graph for the processor, memory, each disk, each network "
 "connection and each graphics card, reaching back up to 5 minutes"
@@ -94,7 +94,7 @@ msgstr ""
 "Страница и небольшой график для процессора, памяти, каждого диска, каждого "
 "сетевого соединения и каждой видеокарты, глубиной до 5 минут"
 
-#: data/io.github.sachesi.locus.metainfo.xml:18
+#: data/io.github.meridian_de.locus.metainfo.xml:18
 msgid ""
 "Everything but services is read from /proc and /sys, and processes are read "
 "only while something on screen shows them."
@@ -102,34 +102,34 @@ msgstr ""
 "Всё, кроме служб, читается из /proc и /sys, а процессы — только пока что-то "
 "на экране их показывает."
 
-#: data/io.github.sachesi.locus.metainfo.xml:23
+#: data/io.github.meridian_de.locus.metainfo.xml:23
 msgid "Find the apps and processes that keep the machine busy"
 msgstr "Найдите приложения и процессы, которые нагружают машину"
 
-#: data/io.github.sachesi.locus.metainfo.xml:27
+#: data/io.github.meridian_de.locus.metainfo.xml:27
 msgid "Watch the processor over the last minutes, and see what is using it"
 msgstr ""
 "Следите за процессором в последние минуты и смотрите, что его нагружает"
 
-#: data/io.github.sachesi.locus.metainfo.xml:31
+#: data/io.github.meridian_de.locus.metainfo.xml:31
 msgid "Follow each graphics card's usage, video memory and temperature"
 msgstr "Следите за нагрузкой, видеопамятью и температурой каждой видеокарты"
 
-#: data/io.github.sachesi.locus.metainfo.xml:35
+#: data/io.github.meridian_de.locus.metainfo.xml:35
 msgid "Start, stop and read the logs of services"
 msgstr "Запускайте и останавливайте службы, читайте их журналы"
 
-#: data/io.github.sachesi.locus.metainfo.xml:39
+#: data/io.github.meridian_de.locus.metainfo.xml:39
 msgid "Choose what starts with the session and see how long the last boot took"
 msgstr ""
 "Выбирайте, что запускается вместе с сеансом, и смотрите, сколько длилась "
 "последняя загрузка"
 
-#: data/io.github.sachesi.locus.metainfo.xml:46
+#: data/io.github.meridian_de.locus.metainfo.xml:49
 msgid "sachesi"
 msgstr "sachesi"
 
-#: data/io.github.sachesi.locus.metainfo.xml:63
+#: data/io.github.meridian_de.locus.metainfo.xml:66
 msgid ""
 "Locus now builds its interface on meridian-toolkit and meridian-desktop with "
 "a redrawn application icon and toned-down branding palette. Per-process "
@@ -149,7 +149,7 @@ msgstr ""
 "обновляется пока открыта, поиск остаётся доступным в узких окнах, а русский "
 "и украинский переводы завершены."
 
-#: data/io.github.sachesi.locus.metainfo.xml:68
+#: data/io.github.meridian_de.locus.metainfo.xml:71
 msgid ""
 "Locus is laid out anew around a sidebar. Each device now has a page of its "
 "own and a graph in the sidebar, colored by kind, with its model and live "
@@ -173,7 +173,7 @@ msgstr ""
 "страница умещается в окне шириной 360 пикселей, а боковая панель выдвигается "
 "поверх страницы."
 
-#: data/io.github.sachesi.locus.metainfo.xml:73
+#: data/io.github.meridian_de.locus.metainfo.xml:76
 msgid ""
 "Locus does much less work to stay open. Reading the processes costs a "
 "fraction of what it did, file systems are read only while their page is "
@@ -194,7 +194,7 @@ msgstr ""
 "использовать видеокарту, может показаться в столбце ГП лишь через несколько "
 "обновлений."
 
-#: data/io.github.sachesi.locus.metainfo.xml:78
+#: data/io.github.meridian_de.locus.metainfo.xml:81
 msgid ""
 "The first release: running apps and processes with their processor, memory, "
 "disk and graphics card use, which can be ended, killed, stopped and "
