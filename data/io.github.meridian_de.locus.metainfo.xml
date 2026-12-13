@@ -6,7 +6,7 @@
   <name>Locus</name>
   <summary>Watch resources and end processes</summary>
   <description>
-    <p>Locus is a system monitor for Wayland desktops. It lists the running apps and processes with what each takes of the processor, the memory, the disks and the graphics card, and graphs the whole machine.</p>
+    <p>Locus is the system monitor of the Meridian desktop. It lists the running apps and processes with what each takes of the processor, the memory, the disks and the graphics card, and graphs the whole machine.</p>
     <ul>
       <li>Running apps with their processes, and every other process, tinted by what each uses, sorted by any column and searchable by name, command line or ID</li>
       <li>End, kill, stop and continue a process, or end an app with all its processes</li>
@@ -19,23 +19,23 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/processes.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/processes.png</image>
       <caption>Find the apps and processes that keep the machine busy</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/cpu.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/cpu.png</image>
       <caption>Watch the processor over the last minutes, and see what is using it</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/gpus.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/memory.png</image>
+      <caption>Track memory composition, swap, and pressure over time</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/gpus.png</image>
       <caption>Follow each graphics card's usage, video memory and temperature</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/services.png</image>
-      <caption>Start, stop and read the logs of services</caption>
-    </screenshot>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.2.0/data/screenshots/startup.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/startup.png</image>
       <caption>Choose what starts with the session and see how long the last boot took</caption>
     </screenshot>
   </screenshots>

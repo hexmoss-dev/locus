@@ -35,7 +35,7 @@ Requires:       vulkan-loader%{?_isa}
 Requires:       hicolor-icon-theme
 
 %description
-Locus is a system monitor for Wayland desktops written in Rust. It lists
+Locus is the system monitor of the Meridian desktop, written in Rust. It lists
 running apps and processes with their processor, memory, disk, and GPU usage,
 and lets you end, kill, stop, continue, and adjust the priority of processes. It
 also manages system and user systemd services with log inspection, configures

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: locus 0.3.0\n"
 "Report-Msgid-Bugs-To: https://github.com/meridian-de/locus/issues\n"
-"POT-Creation-Date: 2026-12-13 01:27+0200\n"
+"POT-Creation-Date: 2026-12-13 14:42+0200\n"
 "PO-Revision-Date: 2026-12-13 01:17+0200\n"
 "Last-Translator: sachesi <xsachesi@pm.me>\n"
 "Language-Team: Ukrainian\n"
@@ -38,11 +38,11 @@ msgstr "process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usa
 
 #: data/io.github.meridian_de.locus.metainfo.xml:9
 msgid ""
-"Locus is a system monitor for Wayland desktops. It lists the running apps "
-"and processes with what each takes of the processor, the memory, the disks "
-"and the graphics card, and graphs the whole machine."
+"Locus is the system monitor of the Meridian desktop. It lists the running "
+"apps and processes with what each takes of the processor, the memory, the "
+"disks and the graphics card, and graphs the whole machine."
 msgstr ""
-"Locus — системний монітор для робочих столів Wayland. Він показує запущені "
+"Locus — системний монітор робочого столу Meridian. Він показує запущені "
 "програми й процеси та те, скільки кожен бере від процесора, пам’яті, дисків "
 "і відеокарти, і будує графіки для всієї машини."
 
@@ -111,13 +111,13 @@ msgid "Watch the processor over the last minutes, and see what is using it"
 msgstr "Стежте за процесором в останні хвилини й дивіться, що його навантажує"
 
 #: data/io.github.meridian_de.locus.metainfo.xml:31
+msgid "Track memory composition, swap, and pressure over time"
+msgstr "Стежте за складом пам’яті, підкачкою та тиском пам’яті в часі"
+
+#: data/io.github.meridian_de.locus.metainfo.xml:35
 msgid "Follow each graphics card's usage, video memory and temperature"
 msgstr ""
 "Стежте за навантаженням, відеопам’яттю й температурою кожної відеокарти"
-
-#: data/io.github.meridian_de.locus.metainfo.xml:35
-msgid "Start, stop and read the logs of services"
-msgstr "Запускайте й зупиняйте служби, читайте їхні журнали"
 
 #: data/io.github.meridian_de.locus.metainfo.xml:39
 msgid "Choose what starts with the session and see how long the last boot took"
@@ -1332,6 +1332,9 @@ msgstr "5 хв"
 #, no-c-format
 msgid "File Systems"
 msgstr "Файлові системи"
+
+#~ msgid "Start, stop and read the logs of services"
+#~ msgstr "Запускайте й зупиняйте служби, читайте їхні журнали"
 
 #~ msgid "Seconds between readings while any page but Processes is shown"
 #~ msgstr ""
