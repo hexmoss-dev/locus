@@ -95,6 +95,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.1" date="2026-12-13">
+      <description>
+        <p>Locus moves to meridian-de/locus with the io.github.meridian_de.locus application ID and builds against Meridian toolkit 0.2.1. Localization switches to Meridian Fluent catalogs, and the README and AppStream metadata include refreshed screenshots.</p>
+        <p xml:lang="uk">Locus переїжджає до репозиторію meridian-de/locus з ідентифікатором програми io.github.meridian_de.locus і збирається з Meridian toolkit 0.2.1. Локалізація переходить на каталоги Meridian Fluent, а README та метадані AppStream містять оновлені знімки екрана.</p>
+        <p xml:lang="ru">Locus переезжает в репозиторий meridian-de/locus с идентификатором приложения io.github.meridian_de.locus и собирается с Meridian toolkit 0.2.1. Локализация переходит на каталоги Meridian Fluent, а README и метаданные AppStream содержат обновлённые снимки экрана.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-13">
       <description>
         <p>Locus now builds its interface on meridian-toolkit and meridian-desktop with a redrawn application icon and toned-down branding palette. Per-process readings collect only the fields shown on the active page, and process signals use pidfd file descriptors so a recycled PID cannot receive a signal meant for another process. Jumping to a process reveals it inside collapsed app and tree rows, the Services page refreshes while open, narrow windows keep search reachable, and the Russian and Ukrainian translations are complete.</p>
