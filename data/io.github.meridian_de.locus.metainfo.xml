@@ -95,6 +95,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.2" date="2026-12-14">
+      <description>
+        <p>Locus reads /proc and /sys files larger than 4 KiB to EOF without spinning the sampler thread, and builds against Meridian 0.3.0.</p>
+        <p xml:lang="uk">Locus зчитує файли /proc і /sys розміром понад 4 КіБ до кінця файлу без зависання потоку збору показників і збирається з Meridian 0.3.0.</p>
+        <p xml:lang="ru">Locus дочитывает файлы /proc и /sys размером более 4 КиБ до конца без зацикливания потока сбора показателей и собирается с Meridian 0.3.0.</p>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-13">
       <description>
         <p>Locus moves to meridian-de/locus with the io.github.meridian_de.locus application ID and builds against Meridian toolkit 0.2.1. Localization switches to Meridian Fluent catalogs, and the README and AppStream metadata include refreshed screenshots.</p>

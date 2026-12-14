@@ -2,7 +2,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.3.1
+Version:        0.3.2
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -104,6 +104,10 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Mon Dec 14 2026 sachesi <xsachesi@pm.me> - 0.3.2-1
+- Release 0.3.2 against Meridian 0.3.0
+- Read /proc and /sys files larger than 4 KiB to EOF without spinning
+
 * Sun Dec 13 2026 sachesi <xsachesi@pm.me> - 0.3.1-1
 - Release 0.3.1 against Meridian toolkit 0.2.1
 - Switch application ID to io.github.meridian_de.locus
