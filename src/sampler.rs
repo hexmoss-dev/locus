@@ -9,7 +9,7 @@ use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::mem::MaybeUninit;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1143,16 +1143,21 @@ impl AppIndex {
     }
 }
 
-/// Reads a file of /proc or /sys whole. Such a file gives all it has to a read with room
-/// for it, so one that gives less than there was room for has ended: the read that would
-/// return nothing is not made, nor the one asking for the file's size, which it does not
-/// know.
+/// Minimum spare buffer offered to each `read(2)` call so Linux `seq_file` entries can
+/// deliver a full page per call.
+const READ_CHUNK: usize = 4096;
+
+/// Upper bound on a single /proc or /sys text file, preventing unbounded allocation.
+const MAX_READ_BYTES: usize = 16 * 1024 * 1024;
+
+/// Reads a file of /proc or /sys to EOF without asking for its size, which virtual files
+/// report as zero.
 fn read_text(path: impl AsRef<Path>, into: &mut String) -> io::Result<()> {
     into.clear();
     let file = File::open(path)?;
     // SAFETY: the bytes are checked to be UTF-8 before this returns, and cleared if not.
     let bytes = unsafe { into.as_mut_vec() };
-    let read = read_until_short(&file, bytes);
+    let read = read_to_eof(file.as_fd(), bytes, MAX_READ_BYTES);
     if read.is_ok() && std::str::from_utf8(bytes).is_ok() {
         return Ok(());
     }
@@ -1160,12 +1165,25 @@ fn read_text(path: impl AsRef<Path>, into: &mut String) -> io::Result<()> {
     read.and(Err(io::ErrorKind::InvalidData.into()))
 }
 
-fn read_until_short(file: &File, bytes: &mut Vec<u8>) -> io::Result<()> {
+fn read_to_eof(fd: BorrowedFd<'_>, bytes: &mut Vec<u8>, max_bytes: usize) -> io::Result<()> {
     loop {
-        bytes.reserve(bytes.capacity().max(4096) - bytes.len());
+        if bytes.len() > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "file exceeds maximum read size",
+            ));
+        }
+        let remaining_with_sentinel = (max_bytes - bytes.len()).saturating_add(1);
+        if bytes.capacity() - bytes.len() < READ_CHUNK {
+            bytes
+                .try_reserve(READ_CHUNK.min(remaining_with_sentinel))
+                .map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
+        }
         let room = bytes.spare_capacity_mut();
-        // SAFETY: read writes at most `room.len()` bytes into `room`, which is that long.
-        let count = unsafe { libc::read(file.as_raw_fd(), room.as_mut_ptr().cast(), room.len()) };
+        let limit = remaining_with_sentinel.min(room.len());
+        // SAFETY: `fd` is open for this call and `read` writes at most `limit <= room.len()`
+        // bytes into `room`.
+        let count = unsafe { libc::read(fd.as_raw_fd(), room.as_mut_ptr().cast(), limit) };
         let Ok(count) = usize::try_from(count) else {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
@@ -1173,12 +1191,11 @@ fn read_until_short(file: &File, bytes: &mut Vec<u8>) -> io::Result<()> {
             }
             return Err(error);
         };
-        let short = count < room.len();
-        // SAFETY: read filled in `count` bytes past the length.
-        unsafe { bytes.set_len(bytes.len() + count) };
-        if short {
+        if count == 0 {
             return Ok(());
         }
+        // SAFETY: `read` initialized `count` bytes past `bytes.len()`.
+        unsafe { bytes.set_len(bytes.len() + count) };
     }
 }
 
@@ -1644,5 +1661,151 @@ mod tests {
         assert!(own_mem.memory > 0);
         assert_eq!(own_mem.disk, None);
         assert_eq!(own_mem.gpu, None);
+    }
+
+    struct TempFile {
+        path: PathBuf,
+    }
+
+    impl TempFile {
+        fn write(name: &str, contents: &[u8]) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("locus-test-{}-{name}", std::process::id()));
+            fs::write(&path, contents).expect("write test fixture");
+            Self { path }
+        }
+    }
+
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+
+    fn read_text_with_timeout(path: PathBuf, mut text: String) -> io::Result<String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let outcome = read_text(&path, &mut text).map(|()| text);
+            let _ = tx.send(outcome);
+        });
+        let outcome = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("read_text must terminate without spinning");
+        handle.join().expect("reader thread joined");
+        outcome
+    }
+
+    #[test]
+    fn read_text_handles_exact_4096_bytes() {
+        let expected = "a".repeat(4096);
+        let file = TempFile::write("exact-4096", expected.as_bytes());
+        let actual =
+            read_text_with_timeout(file.path.clone(), String::new()).expect("read 4096-byte file");
+        assert_eq!(actual, expected);
+
+        let exact_cap = read_text_with_timeout(file.path.clone(), String::with_capacity(4096))
+            .expect("read 4096-byte file into exact-capacity buffer");
+        assert_eq!(exact_cap, expected);
+    }
+
+    #[test]
+    fn read_text_handles_over_4096_bytes_and_reuses_buffer() {
+        let stat_like = "x".repeat(4620);
+        let multi_page = "m".repeat(16_384 + 777);
+        let small = "hello\n";
+        let f_stat = TempFile::write("over-4096", stat_like.as_bytes());
+        let f_multi = TempFile::write("multi-page", multi_page.as_bytes());
+        let f_small = TempFile::write("small", small.as_bytes());
+        let f_empty = TempFile::write("empty", b"");
+
+        let mut text = String::new();
+        text = read_text_with_timeout(f_empty.path.clone(), text).expect("read empty");
+        assert_eq!(text, "");
+        text = read_text_with_timeout(f_small.path.clone(), text).expect("read small");
+        assert_eq!(text, small);
+        text = read_text_with_timeout(f_stat.path.clone(), text).expect("read 4620 bytes");
+        assert_eq!(text, stat_like);
+        text = read_text_with_timeout(f_multi.path.clone(), text).expect("read >16 KiB");
+        assert_eq!(text, multi_page);
+        let cap_after_large = text.capacity();
+        text = read_text_with_timeout(f_small.path.clone(), text).expect("reuse buffer for small");
+        assert_eq!(text, small);
+        assert_eq!(text.capacity(), cap_after_large);
+        text = read_text_with_timeout(f_empty.path.clone(), text).expect("reuse buffer for empty");
+        assert_eq!(text, "");
+        assert_eq!(text.capacity(), cap_after_large);
+    }
+
+    #[test]
+    fn read_to_eof_does_not_truncate_multi_chunk_short_reads() {
+        use std::io::Write;
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        let mut fds = [-1; 2];
+        // SAFETY: `fds` is a valid 2-element array for socketpair output.
+        assert_eq!(
+            unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_SEQPACKET, 0, fds.as_mut_ptr()) },
+            0
+        );
+        // SAFETY: socketpair returned 0, yielding two live owned file descriptors.
+        let (reader, mut writer) = unsafe {
+            (
+                File::from(OwnedFd::from_raw_fd(fds[0])),
+                File::from(OwnedFd::from_raw_fd(fds[1])),
+            )
+        };
+
+        let chunk_sizes = [3983usize, 4018, 3906, 3997, 4089];
+        let expected: Vec<u8> = chunk_sizes
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &len)| std::iter::repeat_n(b'a' + (i as u8), len))
+            .collect();
+
+        let writer_chunks: Vec<Vec<u8>> = chunk_sizes
+            .iter()
+            .enumerate()
+            .map(|(i, &len)| vec![b'a' + (i as u8); len])
+            .collect();
+
+        let bytes = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for chunk in writer_chunks {
+                    writer.write_all(&chunk).expect("write seqpacket chunk");
+                }
+                drop(writer);
+            });
+            let mut output = Vec::new();
+            read_to_eof(reader.as_fd(), &mut output, MAX_READ_BYTES).expect("read all chunks");
+            output
+        });
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn read_text_rejects_invalid_utf8_and_clears_buffer() {
+        let file = TempFile::write("invalid-utf8", &[0xff, 0xfe, b'a']);
+        let mut text = String::from("prior content");
+        let err = read_text(&file.path, &mut text).expect_err("invalid UTF-8 must fail");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(text.is_empty());
+    }
+
+    #[test]
+    fn read_to_eof_enforces_max_bytes() {
+        let exact = vec![b'z'; 4096];
+        let f_exact = TempFile::write("max-exact", &exact);
+        let file = File::open(&f_exact.path).expect("open exact-limit fixture");
+        let mut bytes = Vec::new();
+        read_to_eof(file.as_fd(), &mut bytes, 4096).expect("exact limit succeeds");
+        assert_eq!(bytes, exact);
+
+        let oversized = vec![b'z'; 4097];
+        let f_over = TempFile::write("max-over", &oversized);
+        let file = File::open(&f_over.path).expect("open oversized fixture");
+        bytes.clear();
+        let err =
+            read_to_eof(file.as_fd(), &mut bytes, 4096).expect_err("exceeding max_bytes must fail");
+        assert_eq!(err.kind(), io::ErrorKind::FileTooLarge);
     }
 }
