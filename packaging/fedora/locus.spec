@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.3.3
+Version:        0.3.4
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,9 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Wed Dec 16 2026 sachesi <xsachesi@pm.me> - 0.3.4-1
+- Release 0.3.4 against Meridian 0.5.0
+
 * Wed Dec 16 2026 sachesi <xsachesi@pm.me> - 0.3.3-1
 - Release 0.3.3 against Meridian 0.4.0
 
