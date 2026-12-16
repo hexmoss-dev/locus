@@ -95,6 +95,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.3" date="2026-12-16">
+      <description>
+        <p>Locus builds against Meridian 0.4.0.</p>
+        <p xml:lang="uk">Locus збирається з Meridian 0.4.0.</p>
+        <p xml:lang="ru">Locus собирается с Meridian 0.4.0.</p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-14">
       <description>
         <p>Locus reads /proc and /sys files larger than 4 KiB to EOF without spinning the sampler thread, and builds against Meridian 0.3.0.</p>
