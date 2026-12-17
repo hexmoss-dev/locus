@@ -11,7 +11,7 @@ use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
     Align, Font, Insets, Page, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
     column, desktop_icon, empty, icon, label, level_bar, list_row, overlay, paint, row, section,
-    style::{DIM, Style},
+    style::{DIM, Style, control_radius},
     view_switcher, wrap_box,
 };
 
@@ -93,7 +93,7 @@ pub fn segment_bar<M: 'static>(segments: &[(String, f64, Color)], total: f64) ->
     let track = overlay(bars)
         .min_size(0.0, height)
         .background(Paint::Foreground(palette::SEGMENT_FREE_ALPHA))
-        .radius(height / 2.0)
+        .radius(control_radius(height))
         .clip();
 
     column![track, wrap_box(legend_items).grid_spacing(12.0, 6.0)]
