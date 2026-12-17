@@ -95,6 +95,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.5" date="2026-12-17">
+      <description>
+        <p>The segmented memory bar track scales its corners as a continuous squircle across corner tiers, and Locus builds against Meridian 0.6.0.</p>
+        <p xml:lang="uk">Доріжка сегментованої шкали пам'яті масштабує кути як неперервний суперквадрат на всіх рівнях заокруглення, а Locus збирається з Meridian 0.6.0.</p>
+        <p xml:lang="ru">Дорожка сегментированной шкалы памяти масштабирует углы как непрерывный суперквадрат на всех уровнях скругления, а Locus собирается с Meridian 0.6.0.</p>
+      </description>
+    </release>
     <release version="0.3.4" date="2026-12-16">
       <description>
         <p>Locus builds against Meridian 0.5.0.</p>
