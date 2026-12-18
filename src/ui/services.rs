@@ -104,8 +104,9 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
     })
     .flat();
 
-    let search_btn =
-        icon_button("system-search-symbolic", tr!("search")).on_press(Message::ToggleServiceSearch);
+    let search_btn = icon_button("system-search-symbolic", tr!("search"))
+        .active(props.search_open)
+        .on_press(Message::ToggleServiceSearch);
 
     let content: View<Message> = if let Some(err) = props.error {
         empty_state("dialog-error-symbolic", tr!("services-unavailable"))

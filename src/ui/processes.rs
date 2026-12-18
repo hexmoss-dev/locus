@@ -36,8 +36,9 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         ProcessArrangement::All => 2,
     };
 
-    let search_btn =
-        icon_button("system-search-symbolic", tr!("search")).on_press(Message::ToggleProcessSearch);
+    let search_btn = icon_button("system-search-symbolic", tr!("search"))
+        .active(props.search_open)
+        .on_press(Message::ToggleProcessSearch);
 
     let content: View<Message> = if props.rows.is_empty() {
         let title = if props.search_query.trim().is_empty() {

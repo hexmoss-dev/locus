@@ -1284,8 +1284,8 @@ impl App for LocusApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use meridian_toolkit::WindowState;
     use meridian_toolkit::testing::AppDriver;
+    use meridian_toolkit::{CheckState, WindowState};
     use std::cell::Cell;
 
     struct CountingApp {
@@ -1370,6 +1370,7 @@ mod tests {
 
         assert!(driver.shows("Processes"));
         assert!(driver.shows("Search"));
+        assert_eq!(driver.check_state("Search"), Some(CheckState::Unchecked));
 
         driver.shortcut("<Control>comma");
         assert!(driver.shows("Preferences"));
@@ -1380,6 +1381,7 @@ mod tests {
 
         driver.shortcut("<Control>f");
         assert!(driver.with(|app| app.process_search_open));
+        assert_eq!(driver.check_state("Search"), Some(CheckState::Checked));
 
         driver.send(Message::ProcessTableHovered(true));
         driver.send(Message::ProcessSearchChanged(
@@ -1387,6 +1389,12 @@ mod tests {
         ));
         assert!(driver.with(|app| app.process_rows.is_empty()));
         assert!(driver.shows("No Matching Processes"));
+
+        driver.send(Message::SelectPage(PageId::Services));
+        assert_eq!(driver.check_state("Search"), Some(CheckState::Unchecked));
+        driver.send(Message::ToggleServiceSearch);
+        assert!(driver.with(|app| app.service_search_open));
+        assert_eq!(driver.check_state("Search"), Some(CheckState::Checked));
     }
 
     #[test]
