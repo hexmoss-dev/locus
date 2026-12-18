@@ -106,7 +106,7 @@ pub fn segment_bar<M: 'static>(segments: &[(String, f64, Color)], total: f64) ->
 }
 
 /// Attaches the 1 min / 2 min / 5 min graph range controls to a performance page.
-/// Narrow windows pin a centered view switcher under the toolbar so the header stays unclipped.
+/// Narrow windows float a view switcher at the bottom so the header stays unclipped.
 pub fn with_range_controls(page: Page<Message>, active: GraphRange, narrow: bool) -> Page<Message> {
     if narrow {
         let index = match active {
@@ -125,11 +125,7 @@ pub fn with_range_controls(page: Page<Message>, active: GraphRange, narrow: bool
                 })
             },
         );
-        return page.pinned(
-            switcher
-                .align(Align::Center, Align::Center)
-                .margin(Insets::xy(12.0, 4.0)),
-        );
+        return page.bottom_bar(switcher);
     }
     let [r1, r2, r3] = range_buttons(active);
     page.action(r1).action(r2).action(r3)
