@@ -95,6 +95,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.3.6" date="2026-12-18">
+      <description>
+        <p>Narrow windows float view switchers in the bottom bar, and active search buttons on Processes and Services show soft accent styling and toggled accessibility state on meridian-toolkit 0.6.1.</p>
+        <p xml:lang="uk">У вузьких вікнах перемикачі перегляду розташовуються в нижній плаваючій панелі, а активні кнопки пошуку на сторінках «Процеси» й «Служби» мають м'яке акцентне підсвічування та стан перемикача доступності на базі meridian-toolkit 0.6.1.</p>
+        <p xml:lang="ru">В узких окнах переключатели просмотра размещаются в нижней плавающей панели, а активные кнопки поиска на страницах «Процессы» и «Службы» имеют мягкую акцентную подсветку и состояние переключателя доступности на базе meridian-toolkit 0.6.1.</p>
+      </description>
+    </release>
     <release version="0.3.5" date="2026-12-17">
       <description>
         <p>The segmented memory bar track scales its corners as a continuous squircle across corner tiers, and Locus builds against Meridian 0.6.0.</p>

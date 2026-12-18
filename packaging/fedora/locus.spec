@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.3.5
+Version:        0.3.6
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,10 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Fri Dec 18 2026 sachesi <xsachesi@pm.me> - 0.3.6-1
+- Float narrow view switchers in the bottom bar and mark active search buttons
+- Release 0.3.6 against meridian-toolkit 0.6.1 crates
+
 * Thu Dec 17 2026 sachesi <xsachesi@pm.me> - 0.3.5-1
 - Round the segmented memory bar track as a continuous squircle across corner tiers
 - Release 0.3.5 against Meridian 0.6.0
