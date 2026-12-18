@@ -6,8 +6,8 @@ use crate::state::{Message, ServiceFilter, ServiceRow, ServiceSort, ServiceSortC
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope};
 use crate::tr;
 use meridian_toolkit::{
-    Align, BadgeKind, Font, Insets, MenuItem, Page, Sorted, TableColumn, View, WidgetAccess,
-    WidgetInput, WidgetLayout, WidgetLook, badge, banner, button, column, dropdown, empty_state,
+    Align, BadgeKind, Font, MenuItem, Page, Sorted, TableColumn, View, WidgetAccess, WidgetInput,
+    WidgetLayout, WidgetLook, badge, banner, button, capsule, column, dropdown, empty_state,
     icon_button, label, menu, search_bar, search_entry, style::DIM, table, view_switcher,
 };
 use std::rc::Rc;
@@ -139,14 +139,13 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
                 })
             },
         );
-        pinned_items.push(
-            meridian_toolkit::row![switcher, filter_dd]
-                .spacing(8.0)
-                .align(Align::Center, Align::Center)
-                .margin(Insets::xy(12.0, 4.0))
-                .into(),
-        );
-        page = page.action(search_btn);
+        page = page
+            .bottom_bar(
+                meridian_toolkit::row![switcher, capsule([filter_dd])]
+                    .spacing(8.0)
+                    .align(Align::Center, Align::Center),
+            )
+            .action(search_btn);
     } else {
         for (idx, (name, sc)) in [
             (tr!("nav-system"), ServiceScope::System),

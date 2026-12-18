@@ -1284,6 +1284,7 @@ impl App for LocusApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::GraphRange;
     use meridian_toolkit::testing::AppDriver;
     use meridian_toolkit::{CheckState, WindowState};
     use std::cell::Cell;
@@ -1463,6 +1464,52 @@ mod tests {
             app.selected_process_row()
                 .is_some_and(|row| row.pid == Some(31))
         }));
+    }
+
+    #[test]
+    fn narrow_pages_float_switchers_in_bottom_bar() {
+        let count_text = |d: &AppDriver<LocusApp>, text: &str| {
+            d.texts().iter().filter(|t| t.as_str() == text).count()
+        };
+        let mut driver = AppDriver::with_size(360.0, 640.0, |sender| {
+            LocusApp::new(sender, Settings::default())
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.process_rows.is_empty())
+        });
+
+        assert!(driver.shows("Processes"));
+        assert_eq!(count_text(&driver, "Tree"), 1);
+        let proc_bar = driver
+            .drawn_background_of_key("bottom-bar")
+            .expect("narrow processes switcher should draw in bottom bar");
+        assert!(proc_bar.rect.y > 500.0, "processes bar: {proc_bar:?}");
+        driver.press("Tree");
+        assert_eq!(
+            driver.with(|app| app.settings.arrangement),
+            ProcessArrangement::Tree
+        );
+        driver.shortcut("<Control>f");
+        assert_eq!(driver.check_state("Search"), Some(CheckState::Checked));
+        assert_eq!(count_text(&driver, "Tree"), 1);
+
+        driver.send(Message::SelectPage(PageId::Services));
+        assert!(driver.shows("Services") && driver.shows("Search"));
+        assert_eq!(count_text(&driver, "User"), 1);
+        driver.press("User");
+        assert_eq!(driver.with(|app| app.service_scope), ServiceScope::User);
+
+        driver.send(Message::SelectPage(PageId::Cpu));
+        assert_eq!(count_text(&driver, "5 min"), 1);
+        let cpu_bar = driver
+            .drawn_background_of_key("bottom-bar")
+            .expect("narrow range switcher should draw in bottom bar");
+        assert!(cpu_bar.rect.y > 500.0, "range bar: {cpu_bar:?}");
+        driver.press("5 min");
+        assert_eq!(
+            driver.with(|app| app.settings.graph_range),
+            GraphRange::FiveMinutes
+        );
     }
 
     #[test]

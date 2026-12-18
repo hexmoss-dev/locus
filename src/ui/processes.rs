@@ -8,9 +8,9 @@ use crate::state::{Message, ProcessRow, ProcessRowKey, ProcessSort, ProcessSortC
 use crate::tr;
 use crate::ui::widgets::{app_icon, heat_cell};
 use meridian_toolkit::{
-    Align, Font, Insets, MenuItem, Page, Sorted, TableColumn, TreeRow, View, WidgetAccess,
-    WidgetInput, WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu,
-    row, search_bar, search_entry,
+    Align, Font, MenuItem, Page, Sorted, TableColumn, TreeRow, View, WidgetAccess, WidgetInput,
+    WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu, row,
+    search_bar, search_entry,
     style::{DIM, Style},
     table, view_switcher,
 };
@@ -63,7 +63,6 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         .title(tr!("page-processes"))
         .action(search_btn);
 
-    let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
         let switcher = view_switcher(
             [
@@ -78,11 +77,7 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
                 _ => Message::SetArrangement(ProcessArrangement::Apps),
             },
         );
-        pinned_items.push(
-            switcher
-                .align(Align::Center, Align::Center)
-                .margin(Insets::xy(12.0, 4.0)),
-        );
+        page = page.bottom_bar(switcher);
     } else {
         for (idx, (name, arr)) in [
             (tr!("arrangement-apps"), ProcessArrangement::Apps),
@@ -109,11 +104,7 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
             Message::ProcessSearchChanged,
         )
         .autofocus();
-        pinned_items.push(search_bar(true, field));
-    }
-
-    if !pinned_items.is_empty() {
-        page = page.pinned(column(pinned_items));
+        page = page.pinned(search_bar(true, field));
     }
 
     page
