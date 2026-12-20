@@ -1035,7 +1035,7 @@ fn add_client(
 }
 
 /// The app a process is part of: the one its unit is named after, else the desktop file
-/// recorded in `GIO_LAUNCHED_DESKTOP_FILE`.
+/// recorded in `GIO_LAUNCHED_DESKTOP_FILE`, else a visible desktop entry matching its program.
 fn app_of(
     prefix: usize,
     program: &str,
@@ -1044,12 +1044,16 @@ fn app_of(
     bytes: &mut Vec<u8>,
     apps: &mut AppIndex,
 ) -> Option<Arc<App>> {
-    if read_text(proc_file(path, prefix, "cgroup"), text).is_ok()
-        && let Some(app) = procfs::cgroup_app_ids(text)
+    if read_text(proc_file(path, prefix, "cgroup"), text).is_ok() {
+        if let Some(app) = procfs::cgroup_app_ids(text)
             .iter()
             .find_map(|id| apps.find(id, false))
-    {
-        return Some(app);
+        {
+            return Some(app);
+        }
+        if procfs::is_system_cgroup(text) {
+            return None;
+        }
     }
     // Only its owner, and root, may read the environment of a process.
     bytes.clear();
@@ -1059,14 +1063,11 @@ fn app_of(
         .ok()?;
     if let Some(file) = procfs::launched_desktop_file(bytes) {
         let id = Path::new(file).file_stem()?.to_str()?;
-        return apps.find(id, true);
+        if let Some(app) = apps.find(id, true) {
+            return Some(app);
+        }
     }
-    // An app D-Bus starts itself, rather than through systemd, has neither, and is known
-    // by its program.
-    if procfs::started_by_dbus(bytes) {
-        return apps.find_program(program);
-    }
-    None
+    apps.find_program(program)
 }
 
 /// The installed apps by desktop file name, `None` for those a launcher does not show.
@@ -1101,14 +1102,16 @@ impl AppIndex {
     }
 
     fn read(&mut self) {
-        // Interpreters and launchers run many apps, and name none of them.
-        const SHARED: [&str; 12] = [
-            "sh", "bash", "env", "python", "python3", "perl", "ruby", "node", "gjs", "java",
-            "flatpak", "wine",
+        // Shells, interpreters, and launchers run many apps and name none of them.
+        const SHARED: [&str; 15] = [
+            "sh", "bash", "dash", "zsh", "fish", "env", "python", "python3", "perl", "ruby",
+            "node", "gjs", "java", "flatpak", "wine",
         ];
         self.apps.clear();
         self.programs.clear();
-        for entry in apps::all() {
+        let mut entries = apps::all();
+        entries.sort_by(|a, b| a.id().cmp(b.id()));
+        for entry in entries {
             let file = entry.id();
             let app = entry.shows().then(|| {
                 let name = entry.name();

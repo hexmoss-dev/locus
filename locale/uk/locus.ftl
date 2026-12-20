@@ -99,8 +99,10 @@ gpu-asleep = Спить
 
 search = Пошук
 processes-empty-title = Немає процесів
+processes-no-apps-title = Немає запущених програм
 processes-no-match-title = Немає відповідних процесів
 processes-empty-desc = Очікування системних показників
+processes-no-apps-desc = Відкрийте програму або перемкніться на «Усі», щоб переглянути фонові процеси
 processes-no-match-desc = Спробуйте іншу назву, команду або PID
 arrangement-apps = Програми
 arrangement-tree = Дерево

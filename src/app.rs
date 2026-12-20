@@ -63,6 +63,7 @@ pub struct LocusApp {
     process_search_open: bool,
     process_search_query: String,
     process_expanded: HashSet<ProcessRowKey>,
+    process_tree_collapsed: HashSet<ProcessRowKey>,
     selected_process: Option<ProcessRowKey>,
     process_table_hovered: bool,
     process_details_cache: Option<(ProcessRowKey, process_details::Details)>,
@@ -134,6 +135,7 @@ impl LocusApp {
             process_search_open: false,
             process_search_query: String::new(),
             process_expanded: HashSet::new(),
+            process_tree_collapsed: HashSet::new(),
             selected_process: None,
             process_table_hovered: false,
             process_details_cache: None,
@@ -205,14 +207,27 @@ impl LocusApp {
             let by_pid: HashMap<u32, &ProcessSample> =
                 self.processes.iter().map(|p| (p.pid, p)).collect();
             for row in &mut self.process_rows {
-                if let Some(pid) = row.pid
-                    && let Some(sample) = by_pid.get(&pid)
-                {
-                    row.cpu = sample.cpu;
-                    row.memory = sample.memory;
-                    row.disk = sample.disk;
-                    row.gpu = sample.gpu;
-                    row.stopped = sample.stopped;
+                if let Some(pid) = row.pid {
+                    if let Some(sample) = by_pid.get(&pid) {
+                        row.cpu = sample.cpu;
+                        row.memory = sample.memory;
+                        row.disk = sample.disk;
+                        row.gpu = sample.gpu;
+                        row.stopped = sample.stopped;
+                    }
+                } else {
+                    let members: Vec<&ProcessSample> = row
+                        .pids
+                        .iter()
+                        .filter_map(|(pid, _)| by_pid.get(pid).copied())
+                        .collect();
+                    if !members.is_empty() {
+                        row.cpu = members.iter().map(|p| p.cpu).sum();
+                        row.memory = members.iter().map(|p| p.memory).sum();
+                        row.disk = members.iter().filter_map(|p| p.disk).reduce(|a, b| a + b);
+                        row.gpu = members.iter().filter_map(|p| p.gpu).reduce(f64::max);
+                        row.stopped = members.iter().all(|p| p.stopped);
+                    }
                 }
             }
             return;
@@ -221,13 +236,17 @@ impl LocusApp {
     }
 
     fn rebuild_process_rows(&mut self) {
+        let toggled = match self.settings.arrangement {
+            ProcessArrangement::Tree => &self.process_tree_collapsed,
+            ProcessArrangement::Apps | ProcessArrangement::All => &self.process_expanded,
+        };
         self.process_rows = build_process_rows(
             &self.processes,
             self.settings.arrangement,
             self.settings.show_all_processes,
             self.my_uid,
             &self.process_search_query,
-            &self.process_expanded,
+            toggled,
             self.process_sort,
         );
     }
@@ -383,6 +402,7 @@ impl LocusApp {
                     .find(|p| p.pid == pid)
                     .and_then(|p| p.app.as_ref().map(|a| Arc::clone(&a.id)))
                 else {
+                    self.settings.arrangement = ProcessArrangement::All;
                     return ProcessRowKey::Pid(pid);
                 };
                 let members = self
@@ -410,7 +430,8 @@ impl LocusApp {
                     if !seen.insert(parent) || !by_pid.contains_key(&parent) {
                         break;
                     }
-                    self.process_expanded.insert(ProcessRowKey::Pid(parent));
+                    self.process_tree_collapsed
+                        .remove(&ProcessRowKey::Pid(parent));
                     current = parent;
                 }
                 ProcessRowKey::Pid(pid)
@@ -644,6 +665,7 @@ impl LocusApp {
                     return false;
                 }
                 self.settings.arrangement = arr;
+                self.process_table_hovered = false;
                 self.settings.save();
                 self.rebuild_process_rows();
                 true
@@ -685,8 +707,14 @@ impl LocusApp {
                 true
             }
             Message::ProcessToggleExpand(key) => {
-                if !self.process_expanded.remove(&key) {
-                    self.process_expanded.insert(key);
+                let toggled = match self.settings.arrangement {
+                    ProcessArrangement::Tree => &mut self.process_tree_collapsed,
+                    ProcessArrangement::Apps | ProcessArrangement::All => {
+                        &mut self.process_expanded
+                    }
+                };
+                if !toggled.remove(&key) {
+                    toggled.insert(key);
                 }
                 self.process_table_hovered = false;
                 self.rebuild_process_rows();
@@ -1160,6 +1188,7 @@ impl App for LocusApp {
         let page = match &self.active_page {
             PageId::Processes => processes::page(processes::ProcessesProps {
                 rows: &self.process_rows,
+                has_processes: !self.processes.is_empty(),
                 system: &self.system,
                 arrangement: self.settings.arrangement,
                 search_open: self.process_search_open,
@@ -1328,7 +1357,7 @@ mod tests {
         // background sample can finish mid-assertion and trigger an unrelated rebuild.
         driver.run_until("baseline sample", |d| {
             d.with(|app| {
-                !app.inner.process_rows.is_empty()
+                !app.inner.processes.is_empty()
                     && !app.inner.history.cpu.window(1).is_empty()
                     && !app.inner.sampling_busy
             })
@@ -1366,7 +1395,7 @@ mod tests {
             LocusApp::new(sender, Settings::default())
         });
         driver.run_until("initial snapshot", |d| {
-            d.with(|app| !app.process_rows.is_empty())
+            d.with(|app| !app.processes.is_empty())
         });
 
         assert!(driver.shows("Processes"));
@@ -1404,7 +1433,7 @@ mod tests {
             LocusApp::new(sender, Settings::default())
         });
         driver.run_until("initial snapshot", |d| {
-            d.with(|app| !app.process_rows.is_empty())
+            d.with(|app| !app.processes.is_empty())
         });
         let single_app = Arc::new(sampler::App {
             id: Arc::from("org.example.Solo"),
@@ -1475,7 +1504,7 @@ mod tests {
             LocusApp::new(sender, Settings::default())
         });
         driver.run_until("initial snapshot", |d| {
-            d.with(|app| !app.process_rows.is_empty())
+            d.with(|app| !app.processes.is_empty())
         });
 
         assert!(driver.shows("Processes"));
@@ -1522,5 +1551,128 @@ mod tests {
             now + SERVICES_REFRESH_INTERVAL - Duration::from_millis(1),
         ));
         assert!(services_due_at(Some(now), now + SERVICES_REFRESH_INTERVAL));
+    }
+
+    #[test]
+    fn processes_tabs_switch_cleanly_between_apps_tree_and_all() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new(sender, Settings::default())
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.processes.is_empty() && !app.sampling_busy)
+        });
+
+        let browser = Arc::new(sampler::App {
+            id: Arc::from("org.example.Browser"),
+            name: Arc::from("Browser"),
+            icon: None,
+        });
+        let make = |pid: u32, ppid: u32, name: &str, cpu: f64, app: Option<Arc<sampler::App>>| {
+            ProcessSample {
+                pid,
+                ppid,
+                start_time: 100,
+                app,
+                name: Arc::from(name),
+                command: Arc::from(name),
+                uid: 1000,
+                user: Arc::from("alice"),
+                cpu,
+                memory: 1024,
+                disk: None,
+                gpu: None,
+                stopped: false,
+            }
+        };
+        let samples = vec![
+            make(1, 0, "systemd", 0.1, None),
+            make(10, 1, "avahi-daemon", 0.2, None),
+            make(20, 1, "browser-main", 4.0, Some(Arc::clone(&browser))),
+            make(21, 20, "browser-tab", 2.0, Some(browser)),
+        ];
+        driver.send(Message::SnapshotArrived(Box::new(Snapshot {
+            system: System::default(),
+            processes: Some(samples),
+            unmeasured: false,
+        })));
+
+        // Apps tab shows only user applications, never raw daemons.
+        assert_eq!(
+            driver.with(|app| app.settings.arrangement),
+            ProcessArrangement::Apps
+        );
+        assert!(driver.shows("Browser"));
+        assert!(!driver.shows("avahi-daemon"));
+        assert!(!driver.shows("systemd"));
+
+        // Switching to Tree shows the expanded parent-child hierarchy.
+        driver.press("Tree");
+        assert_eq!(
+            driver.with(|app| app.settings.arrangement),
+            ProcessArrangement::Tree
+        );
+        assert!(driver.shows("systemd"));
+        assert!(driver.shows("browser-main"));
+        assert!(driver.shows("browser-tab"));
+        assert!(driver.shows("avahi-daemon"));
+        let tree_depths: Vec<(String, usize)> = driver.with(|app| {
+            app.process_rows
+                .iter()
+                .map(|r| (r.name.clone(), r.depth))
+                .collect()
+        });
+        assert_eq!(
+            tree_depths,
+            vec![
+                ("systemd".to_owned(), 0),
+                ("browser-main".to_owned(), 1),
+                ("browser-tab".to_owned(), 2),
+                ("avahi-daemon".to_owned(), 1),
+            ]
+        );
+
+        // Collapsing a parent branch in Tree hides its child.
+        driver.send(Message::ProcessToggleExpand(ProcessRowKey::Pid(20)));
+        assert!(!driver.shows("browser-tab"));
+
+        // Switching to All shows every process flat with no hierarchy.
+        driver.press("All");
+        assert_eq!(
+            driver.with(|app| app.settings.arrangement),
+            ProcessArrangement::All
+        );
+        assert!(driver.shows("browser-main"));
+        assert!(driver.shows("browser-tab"));
+        assert!(driver.shows("avahi-daemon"));
+        assert!(driver.shows("systemd"));
+        assert!(driver.with(|app| {
+            app.process_rows
+                .iter()
+                .all(|r| r.depth == 0 && r.expanded.is_none())
+        }));
+
+        // Switching back to Apps restores app-only rows and handles JumpToPid for a daemon.
+        driver.press("Apps");
+        assert!(driver.shows("Browser"));
+        assert!(!driver.shows("avahi-daemon"));
+        driver.send(Message::JumpToPid(10));
+        assert_eq!(
+            driver.with(|app| app.settings.arrangement),
+            ProcessArrangement::All
+        );
+        assert!(driver.with(|app| {
+            app.selected_process_row()
+                .is_some_and(|row| row.pid == Some(10))
+        }));
+
+        // Empty Apps tab when only background processes run shows a clear empty state.
+        driver.press("Apps");
+        driver.send(Message::SnapshotArrived(Box::new(Snapshot {
+            system: System::default(),
+            processes: Some(vec![make(1, 0, "systemd", 0.1, None)]),
+            unmeasured: false,
+        })));
+        assert!(driver.with(|app| app.process_rows.is_empty()));
+        assert!(driver.shows("No Running Apps"));
     }
 }

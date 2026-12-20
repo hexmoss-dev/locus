@@ -89,8 +89,10 @@ gpu-asleep = Asleep
 
 search = Search
 processes-empty-title = No Processes
+processes-no-apps-title = No Running Apps
 processes-no-match-title = No Matching Processes
 processes-empty-desc = Waiting for system readings
+processes-no-apps-desc = Open an app or switch to All to view background processes
 processes-no-match-desc = Try a different name, command, or PID
 arrangement-apps = Apps
 arrangement-tree = Tree

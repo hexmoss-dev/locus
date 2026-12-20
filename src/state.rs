@@ -351,20 +351,24 @@ pub enum Message {
 }
 
 /// Builds the flattened display rows for the Processes table according to arrangement,
-/// search query, user filter, expansion set, and active sort column.
+/// search query, user filter, per-mode toggle set, and active sort column.
+///
+/// `toggled` holds expanded app keys in [`ProcessArrangement::Apps`] and collapsed PID keys
+/// in [`ProcessArrangement::Tree`].
 pub fn build_process_rows(
     processes: &[ProcessSample],
     arrangement: ProcessArrangement,
     show_all_users: bool,
     my_uid: u32,
     query: &str,
-    expanded: &HashSet<ProcessRowKey>,
+    toggled: &HashSet<ProcessRowKey>,
     sort: ProcessSort,
 ) -> Vec<ProcessRow> {
     let needle = query.trim().to_lowercase();
     let visible: Vec<&ProcessSample> = processes
         .iter()
         .filter(|p| show_all_users || p.uid == my_uid)
+        .filter(|p| arrangement != ProcessArrangement::Apps || p.app.is_some())
         .filter(|p| {
             if needle.is_empty() {
                 return true;
@@ -379,19 +383,17 @@ pub fn build_process_rows(
         })
         .collect();
 
-    if !needle.is_empty() || arrangement == ProcessArrangement::All {
-        let mut rows: Vec<ProcessRow> = visible
-            .into_iter()
-            .map(|p| sample_to_row(p, 0, None))
-            .collect();
-        sort_rows(&mut rows, sort);
-        return rows;
-    }
-
     match arrangement {
-        ProcessArrangement::Apps => build_apps_rows(&visible, expanded, sort),
-        ProcessArrangement::Tree => build_tree_rows(&visible, expanded, sort),
-        ProcessArrangement::All => unreachable!(),
+        ProcessArrangement::Apps => build_apps_rows(&visible, toggled, sort, !needle.is_empty()),
+        ProcessArrangement::Tree if needle.is_empty() => build_tree_rows(&visible, toggled, sort),
+        ProcessArrangement::All | ProcessArrangement::Tree => {
+            let mut rows: Vec<ProcessRow> = visible
+                .into_iter()
+                .map(|p| sample_to_row(p, 0, None))
+                .collect();
+            sort_rows(&mut rows, sort);
+            rows
+        }
     }
 }
 
@@ -419,23 +421,21 @@ fn build_apps_rows(
     visible: &[&ProcessSample],
     expanded: &HashSet<ProcessRowKey>,
     sort: ProcessSort,
+    auto_expand: bool,
 ) -> Vec<ProcessRow> {
     let mut by_app: HashMap<Arc<str>, Vec<&ProcessSample>> = HashMap::new();
-    let mut standalone: Vec<&ProcessSample> = Vec::new();
     for &sample in visible {
         if let Some(app) = &sample.app {
             by_app.entry(app.id.clone()).or_default().push(sample);
-        } else {
-            standalone.push(sample);
         }
     }
 
-    let mut groups: Vec<(ProcessRow, Vec<ProcessRow>)> = Vec::new();
+    let mut groups: Vec<(ProcessRow, Vec<ProcessRow>)> = Vec::with_capacity(by_app.len());
     for (app_id, members) in by_app {
         let app = members[0].app.as_ref().expect("grouped by app");
         let key = ProcessRowKey::App(app_id);
-        let is_open = expanded.contains(&key);
         let has_children = members.len() > 1;
+        let is_open = has_children && (auto_expand || expanded.contains(&key));
         let cpu: f64 = members.iter().map(|p| p.cpu).sum();
         let memory: u64 = members.iter().map(|p| p.memory).sum();
         let disk = members.iter().filter_map(|p| p.disk).reduce(|a, b| a + b);
@@ -463,17 +463,13 @@ fn build_apps_rows(
             stopped,
             command: members[0].command.to_string(),
         };
-        let mut children = if has_children && is_open {
+        let mut children = if is_open {
             members.iter().map(|p| sample_to_row(p, 1, None)).collect()
         } else {
             Vec::new()
         };
         sort_rows(&mut children, sort);
         groups.push((head, children));
-    }
-
-    for sample in standalone {
-        groups.push((sample_to_row(sample, 0, None), Vec::new()));
     }
 
     groups.sort_by(|(a, _), (b, _)| compare_rows(a, b, sort));
@@ -485,9 +481,62 @@ fn build_apps_rows(
     out
 }
 
+struct TreeWalk<'a> {
+    children_map: &'a HashMap<u32, Vec<&'a ProcessSample>>,
+    collapsed: &'a HashSet<ProcessRowKey>,
+    sort: ProcessSort,
+    visited: HashSet<u32>,
+    out: Vec<ProcessRow>,
+}
+
+impl<'a> TreeWalk<'a> {
+    fn visit_sorted(&mut self, samples: &[&'a ProcessSample], depth: usize) {
+        let mut pairs: Vec<(&'a ProcessSample, ProcessRow)> = samples
+            .iter()
+            .copied()
+            .map(|sample| (sample, sample_to_row(sample, depth, None)))
+            .collect();
+        pairs.sort_by(|(_, a), (_, b)| compare_rows(a, b, self.sort));
+        for (sample, _) in pairs {
+            self.visit(sample, depth);
+        }
+    }
+
+    fn visit(&mut self, sample: &'a ProcessSample, depth: usize) {
+        if !self.visited.insert(sample.pid) {
+            return;
+        }
+        let key = ProcessRowKey::Pid(sample.pid);
+        let kids = self.children_map.get(&sample.pid);
+        let has_kids = kids.is_some_and(|k| !k.is_empty());
+        let is_open = has_kids && !self.collapsed.contains(&key);
+        self.out
+            .push(sample_to_row(sample, depth, has_kids.then_some(is_open)));
+        let Some(kids) = kids else {
+            return;
+        };
+        if is_open {
+            self.visit_sorted(kids, depth + 1);
+        } else {
+            self.mark_subtree(sample.pid);
+        }
+    }
+
+    fn mark_subtree(&mut self, pid: u32) {
+        let Some(kids) = self.children_map.get(&pid) else {
+            return;
+        };
+        for kid in kids {
+            if self.visited.insert(kid.pid) {
+                self.mark_subtree(kid.pid);
+            }
+        }
+    }
+}
+
 fn build_tree_rows(
     visible: &[&ProcessSample],
-    expanded: &HashSet<ProcessRowKey>,
+    collapsed: &HashSet<ProcessRowKey>,
     sort: ProcessSort,
 ) -> Vec<ProcessRow> {
     let by_pid: HashMap<u32, &ProcessSample> = visible.iter().map(|&p| (p.pid, p)).collect();
@@ -501,44 +550,25 @@ fn build_tree_rows(
         }
     }
 
-    let mut out = Vec::with_capacity(visible.len());
-    fn visit(
-        sample: &ProcessSample,
-        depth: usize,
-        children_map: &HashMap<u32, Vec<&ProcessSample>>,
-        expanded: &HashSet<ProcessRowKey>,
-        sort: ProcessSort,
-        out: &mut Vec<ProcessRow>,
-    ) {
-        let key = ProcessRowKey::Pid(sample.pid);
-        let kids = children_map.get(&sample.pid);
-        let has_kids = kids.is_some_and(|k| !k.is_empty());
-        // Expand roots by default unless explicitly collapsed? Here expanded set holds open nodes.
-        let is_open = expanded.contains(&key);
-        out.push(sample_to_row(sample, depth, has_kids.then_some(is_open)));
-        if is_open && let Some(kids) = kids {
-            let mut sorted_kids: Vec<ProcessRow> = kids
-                .iter()
-                .map(|k| sample_to_row(k, depth + 1, None))
-                .collect();
-            let mut pairs: Vec<(&ProcessSample, ProcessRow)> =
-                kids.iter().copied().zip(sorted_kids.drain(..)).collect();
-            pairs.sort_by(|(_, a), (_, b)| compare_rows(a, b, sort));
-            for (kid, _) in pairs {
-                visit(kid, depth + 1, children_map, expanded, sort, out);
-            }
-        }
-    }
+    let mut walk = TreeWalk {
+        children_map: &children_map,
+        collapsed,
+        sort,
+        visited: HashSet::with_capacity(visible.len()),
+        out: Vec::with_capacity(visible.len()),
+    };
+    walk.visit_sorted(&roots, 0);
 
-    let mut root_pairs: Vec<(&ProcessSample, ProcessRow)> = roots
-        .into_iter()
-        .map(|r| (r, sample_to_row(r, 0, None)))
-        .collect();
-    root_pairs.sort_by(|(_, a), (_, b)| compare_rows(a, b, sort));
-    for (root, _) in root_pairs {
-        visit(root, 0, &children_map, expanded, sort, &mut out);
+    // Visit any detached cycle remaining after a PID wraparound race.
+    if walk.visited.len() < visible.len() {
+        let orphans: Vec<&ProcessSample> = visible
+            .iter()
+            .copied()
+            .filter(|s| !walk.visited.contains(&s.pid))
+            .collect();
+        walk.visit_sorted(&orphans, 0);
     }
-    out
+    walk.out
 }
 
 fn sort_rows(rows: &mut [ProcessRow], sort: ProcessSort) {
@@ -602,5 +632,180 @@ mod tests {
         );
         let pids: Vec<Option<u32>> = rows.iter().map(|r| r.pid).collect();
         assert_eq!(pids, vec![Some(100), Some(200), Some(300)]);
+    }
+
+    fn tree_sample(
+        pid: u32,
+        ppid: u32,
+        name: &str,
+        cpu: f64,
+        app: Option<Arc<crate::sampler::App>>,
+    ) -> ProcessSample {
+        ProcessSample {
+            pid,
+            ppid,
+            start_time: 10,
+            uid: 1000,
+            user: Arc::from("alice"),
+            name: Arc::from(name),
+            command: Arc::from(name),
+            cpu,
+            memory: 1024,
+            disk: None,
+            gpu: None,
+            stopped: false,
+            app,
+        }
+    }
+
+    #[test]
+    fn apps_arrangement_shows_only_grouped_apps_and_excludes_daemons() {
+        let browser = Arc::new(crate::sampler::App {
+            id: Arc::from("org.example.Browser"),
+            name: Arc::from("Browser"),
+            icon: None,
+        });
+        let editor = Arc::new(crate::sampler::App {
+            id: Arc::from("org.example.Editor"),
+            name: Arc::from("Editor"),
+            icon: None,
+        });
+        let samples = vec![
+            tree_sample(1, 0, "systemd", 0.5, None),
+            tree_sample(10, 1, "avahi-daemon", 0.2, None),
+            tree_sample(20, 1, "browser-main", 4.0, Some(Arc::clone(&browser))),
+            tree_sample(21, 20, "browser-tab", 2.0, Some(browser)),
+            tree_sample(30, 1, "editor", 1.0, Some(editor)),
+        ];
+        let sort = ProcessSort {
+            column: ProcessSortColumn::Cpu,
+            ascending: false,
+        };
+
+        let rows = build_process_rows(
+            &samples,
+            ProcessArrangement::Apps,
+            true,
+            1000,
+            "",
+            &HashSet::new(),
+            sort,
+        );
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, vec!["Browser", "Editor"]);
+        assert_eq!(rows[0].expanded, Some(false));
+        assert_eq!(rows[0].cpu, 6.0);
+        assert_eq!(rows[1].expanded, None);
+
+        // Searching in Apps stays restricted to applications and excludes daemons.
+        let search_daemon = build_process_rows(
+            &samples,
+            ProcessArrangement::Apps,
+            true,
+            1000,
+            "avahi",
+            &HashSet::new(),
+            sort,
+        );
+        assert!(search_daemon.is_empty());
+
+        let expanded = HashSet::from([ProcessRowKey::App(Arc::from("org.example.Browser"))]);
+        let expanded_rows = build_process_rows(
+            &samples,
+            ProcessArrangement::Apps,
+            true,
+            1000,
+            "",
+            &expanded,
+            sort,
+        );
+        let expanded_names: Vec<(&str, usize)> = expanded_rows
+            .iter()
+            .map(|r| (r.name.as_str(), r.depth))
+            .collect();
+        assert_eq!(
+            expanded_names,
+            vec![
+                ("Browser", 0),
+                ("browser-main", 1),
+                ("browser-tab", 1),
+                ("Editor", 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn tree_arrangement_expands_hierarchy_by_default_and_respects_collapsed() {
+        let samples = vec![
+            tree_sample(1, 0, "systemd", 0.1, None),
+            tree_sample(10, 1, "session", 0.5, None),
+            tree_sample(20, 10, "worker", 2.0, None),
+            tree_sample(30, 1, "daemon", 0.2, None),
+        ];
+        let sort = ProcessSort {
+            column: ProcessSortColumn::Cpu,
+            ascending: false,
+        };
+
+        let rows = build_process_rows(
+            &samples,
+            ProcessArrangement::Tree,
+            true,
+            1000,
+            "",
+            &HashSet::new(),
+            sort,
+        );
+        let shape: Vec<(&str, usize, Option<bool>)> = rows
+            .iter()
+            .map(|r| (r.name.as_str(), r.depth, r.expanded))
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                ("systemd", 0, Some(true)),
+                ("session", 1, Some(true)),
+                ("worker", 2, None),
+                ("daemon", 1, None),
+            ]
+        );
+
+        let collapsed = HashSet::from([ProcessRowKey::Pid(10)]);
+        let collapsed_rows = build_process_rows(
+            &samples,
+            ProcessArrangement::Tree,
+            true,
+            1000,
+            "",
+            &collapsed,
+            sort,
+        );
+        let collapsed_shape: Vec<(&str, usize, Option<bool>)> = collapsed_rows
+            .iter()
+            .map(|r| (r.name.as_str(), r.depth, r.expanded))
+            .collect();
+        assert_eq!(
+            collapsed_shape,
+            vec![
+                ("systemd", 0, Some(true)),
+                ("session", 1, Some(false)),
+                ("daemon", 1, None),
+            ]
+        );
+
+        let cycle = vec![
+            tree_sample(50, 51, "alpha", 2.0, None),
+            tree_sample(51, 50, "beta", 1.0, None),
+        ];
+        let cycle_rows = build_process_rows(
+            &cycle,
+            ProcessArrangement::Tree,
+            true,
+            1000,
+            "",
+            &HashSet::new(),
+            sort,
+        );
+        assert_eq!(cycle_rows.len(), 2);
     }
 }
