@@ -363,23 +363,27 @@ fn unescape(field: &str) -> String {
 /// own, `app-[<launcher>-]<id>[@<instance>].service` or `app-[<launcher>-]<id>-<n>.scope`,
 /// and D-Bus starts the apps it activates as `dbus-:<connection>-<id>@<instance>.service`.
 pub fn cgroup_app_ids(text: &str) -> Vec<String> {
-    let Some(path) = text.lines().find_map(|line| line.strip_prefix("0::")) else {
+    let Some(path) = cgroup_path(text) else {
         return Vec::new();
     };
     let unit = path.rsplit('/').next().unwrap_or_default();
-    let name = if let Some(scope) = unit.strip_suffix(".scope") {
-        scope.rsplit_once('-').map_or(scope, |(name, _)| name)
-    } else if let Some(service) = unit.strip_suffix(".service") {
-        service.split_once('@').map_or(service, |(name, _)| name)
-    } else {
+    if let Some(scope) = unit.strip_suffix(".scope") {
+        let Some(rest) = scope.strip_prefix("app-") else {
+            return Vec::new();
+        };
+        let mut ids = Vec::new();
+        for base in scope_bases(rest) {
+            push_app_candidates(base, &mut ids);
+        }
+        return ids;
+    }
+    let Some(service) = unit.strip_suffix(".service") else {
         return Vec::new();
     };
-    // Dashes inside the id are escaped, so the first bare one ends the launcher's name.
+    let name = service.split_once('@').map_or(service, |(name, _)| name);
     if let Some(rest) = name.strip_prefix("app-") {
-        let mut ids = vec![unescape_unit(rest)];
-        if let Some((_, id)) = rest.split_once('-') {
-            ids.push(unescape_unit(id));
-        }
+        let mut ids = Vec::new();
+        push_app_candidates(rest, &mut ids);
         ids
     } else if let Some(rest) = name.strip_prefix("dbus-:") {
         rest.split_once('-')
@@ -388,6 +392,71 @@ pub fn cgroup_app_ids(text: &str) -> Vec<String> {
     } else {
         Vec::new()
     }
+}
+
+/// Whether the process runs in `/init.scope` or `/system.slice`.
+pub fn is_system_cgroup(text: &str) -> bool {
+    cgroup_path(text).is_some_and(|path| {
+        path == "/init.scope" || path == "/system.slice" || path.starts_with("/system.slice/")
+    })
+}
+
+fn cgroup_path(text: &str) -> Option<&str> {
+    text.lines().find_map(|line| line.strip_prefix("0::"))
+}
+
+fn push_app_candidates(rest: &str, ids: &mut Vec<String>) {
+    let full = unescape_unit(rest);
+    if !ids.contains(&full) {
+        ids.push(full);
+    }
+    // Dashes inside the id are escaped, so the first bare one ends the launcher's name.
+    if let Some((_, id)) = rest.split_once('-') {
+        let unescaped = unescape_unit(id);
+        if !ids.contains(&unescaped) {
+            ids.push(unescaped);
+        }
+    }
+}
+
+fn scope_bases(rest: &str) -> Vec<&str> {
+    let mut bases = Vec::new();
+    if let Some(without_uuid) = strip_uuid_suffix(rest) {
+        bases.push(without_uuid);
+    }
+    if let Some((head, tail)) = rest.rsplit_once('-') {
+        if !bases.contains(&head) {
+            bases.push(head);
+        }
+        // Scopes named `app-<launcher>-<id>-<pid>-<seq>.scope` carry two numeric tail segments.
+        if !tail.is_empty()
+            && tail.bytes().all(|b| b.is_ascii_digit())
+            && let Some((prefix, pid)) = head.rsplit_once('-')
+            && !pid.is_empty()
+            && pid.bytes().all(|b| b.is_ascii_digit())
+            && !bases.contains(&prefix)
+        {
+            bases.push(prefix);
+        }
+    } else if bases.is_empty() {
+        bases.push(rest);
+    }
+    bases
+}
+
+fn strip_uuid_suffix(rest: &str) -> Option<&str> {
+    let split_at = rest.len().checked_sub(37)?;
+    if rest.as_bytes().get(split_at) != Some(&b'-') {
+        return None;
+    }
+    let uuid = &rest[split_at + 1..];
+    let mut parts = uuid.split('-');
+    let valid = [8, 4, 4, 4, 12].into_iter().all(|len| {
+        parts
+            .next()
+            .is_some_and(|p| p.len() == len && p.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) && parts.next().is_none();
+    valid.then_some(&rest[..split_at])
 }
 
 /// Undoes systemd's escaping in a unit name, which writes a dash as `\x2d`.
@@ -425,11 +494,6 @@ pub fn environment_variable<'a>(environ: &'a [u8], name: &str) -> Option<&'a str
 /// The desktop file recorded in `GIO_LAUNCHED_DESKTOP_FILE` for the process or an ancestor.
 pub fn launched_desktop_file(environ: &[u8]) -> Option<&str> {
     environment_variable(environ, "GIO_LAUNCHED_DESKTOP_FILE").filter(|path| !path.is_empty())
-}
-
-/// Whether D-Bus started the process, as it starts a service it is asked for.
-pub fn started_by_dbus(environ: &[u8]) -> bool {
-    environment_variable(environ, "DBUS_STARTER_BUS_TYPE").is_some()
 }
 
 /// The processor's name from `/proc/cpuinfo`, where it gives one.
@@ -629,8 +693,41 @@ mod tests {
         assert_eq!(cgroup_app_ids(escaped), ["org.example.Two-Words"]);
         let activated = "0::/app.slice/dbus-:1.2-org.example.Files@0.service\n";
         assert_eq!(cgroup_app_ids(activated), ["org.example.Files"]);
+        let pid_seq_scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
+                             app-launcher-org.example.App-12345-1.scope\n";
+        assert!(
+            cgroup_app_ids(pid_seq_scope)
+                .iter()
+                .any(|id| id == "org.example.App"),
+            "got {:?}",
+            cgroup_app_ids(pid_seq_scope)
+        );
+        let escaped_pid_seq = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
+                               app-launcher-org.example.Two\\x2dWords-12345-2.scope\n";
+        assert!(
+            cgroup_app_ids(escaped_pid_seq)
+                .iter()
+                .any(|id| id == "org.example.Two-Words"),
+            "got {:?}",
+            cgroup_app_ids(escaped_pid_seq)
+        );
+        let uuid_scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
+                          app-launcher-org.example.App-550e8400-e29b-41d4-a716-446655440000.scope\n";
+        assert!(
+            cgroup_app_ids(uuid_scope)
+                .iter()
+                .any(|id| id == "org.example.App"),
+            "got {:?}",
+            cgroup_app_ids(uuid_scope)
+        );
         assert!(cgroup_app_ids("0::/system.slice/sshd.service\n").is_empty());
         assert!(cgroup_app_ids("0::/user.slice/user-1000.slice/session-2.scope\n").is_empty());
+        assert!(is_system_cgroup("0::/init.scope\n"));
+        assert!(is_system_cgroup("0::/system.slice/sshd.service\n"));
+        assert!(!is_system_cgroup(
+            "0::/user.slice/user-1000.slice/session-2.scope\n"
+        ));
+        assert!(!is_system_cgroup("0::/.lxc\n"));
     }
 
     #[test]
@@ -641,10 +738,6 @@ mod tests {
             Some("/usr/share/applications/foot.desktop")
         );
         assert_eq!(launched_desktop_file(b"HOME=/home/me\0"), None);
-        assert!(started_by_dbus(
-            b"DBUS_STARTER_BUS_TYPE=session\0HOME=/home/me\0"
-        ));
-        assert!(!started_by_dbus(environ));
     }
 
     #[test]

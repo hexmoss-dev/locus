@@ -4,9 +4,9 @@ The system monitor of the Meridian desktop, written in Rust on `meridian-toolkit
 
 ![The Processes page showing running apps and processes tinted by CPU use beside a sidebar of live processor, memory, and disk graphs](data/screenshots/processes.png)
 
-A sidebar leads to the pages. Processes, the page Locus opens on, lists the running apps
-first, each with its processes underneath, then every other process; it can also be
-arranged as a tree of everything or as a flat list. The columns show CPU, memory, disk and
+A sidebar leads to the pages. Processes, the page Locus opens on, lists running
+applications in Apps mode (each expandable to its processes), arranges every process in a
+parent-child hierarchy in Tree mode, or lists every process flat in All mode. The columns show CPU, memory, disk and
 GPU use, tinted by how much each takes; the list sorts by any of them and searches by name,
 command line or PID. Processes can be ended, killed, stopped and continued, and apps ended
 or killed with all of their processes, from the details pane or the context menu. Ending
@@ -30,7 +30,7 @@ addresses, a graphics card's engines, and the processes using the most of it.
 
 Everything but services is read from `/proc` and `/sys` on a worker thread. Apps are
 recognized by the systemd unit the desktop starts them in, by the desktop file they were
-launched from, or, for apps D-Bus activates, by their program. Processes are read only while a
+launched from, or by matching their executable to an installed desktop entry. Processes are read only while a
 page that shows them is visible, since that is most of the cost of a reading, and details of
 a device only while its page is; the sidebar's graphs keep going in the background, and
 while the window is hidden. Services are read at most every 5 seconds, and only while their

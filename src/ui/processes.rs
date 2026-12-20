@@ -8,16 +8,20 @@ use crate::state::{Message, ProcessRow, ProcessRowKey, ProcessSort, ProcessSortC
 use crate::tr;
 use crate::ui::widgets::{app_icon, heat_cell};
 use meridian_toolkit::{
-    Align, Font, MenuItem, Page, Sorted, TableColumn, TreeRow, View, WidgetAccess, WidgetInput,
-    WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu, row,
-    search_bar, search_entry,
+    Align, Font, MenuItem, Page, Sorted, TableColumn, TreeRow, View, Widget, WidgetAccess,
+    WidgetInput, WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu,
+    row, search_bar, search_entry,
     style::{DIM, Style},
     table, view_switcher,
 };
 use std::rc::Rc;
 
+/// Cap visual tree indentation so deeply nested fork chains keep names readable.
+const MAX_TREE_DEPTH: usize = 8;
+
 pub struct ProcessesProps<'a> {
     pub rows: &'a [ProcessRow],
+    pub has_processes: bool,
     pub system: &'a System,
     pub arrangement: ProcessArrangement,
     pub search_open: bool,
@@ -41,19 +45,26 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         .on_press(Message::ToggleProcessSearch);
 
     let content: View<Message> = if props.rows.is_empty() {
-        let title = if props.search_query.trim().is_empty() {
-            tr!("processes-empty-title")
+        let (icon, title, desc) = if !props.search_query.trim().is_empty() {
+            (
+                "system-search-symbolic",
+                tr!("processes-no-match-title"),
+                tr!("processes-no-match-desc"),
+            )
+        } else if props.has_processes && props.arrangement == ProcessArrangement::Apps {
+            (
+                "application-x-executable-symbolic",
+                tr!("processes-no-apps-title"),
+                tr!("processes-no-apps-desc"),
+            )
         } else {
-            tr!("processes-no-match-title")
+            (
+                "system-search-symbolic",
+                tr!("processes-empty-title"),
+                tr!("processes-empty-desc"),
+            )
         };
-        let desc = if props.search_query.trim().is_empty() {
-            tr!("processes-empty-desc")
-        } else {
-            tr!("processes-no-match-desc")
-        };
-        empty_state("system-search-symbolic", title)
-            .description(desc)
-            .into()
+        empty_state(icon, title).description(desc).into()
     } else {
         build_table(&props)
     };
@@ -203,9 +214,8 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         .selected
         .and_then(|key| rows.iter().position(|r| &r.key == key));
     let style = *props.style;
-    let is_tree = props.search_query.trim().is_empty()
-        && props.arrangement != ProcessArrangement::All
-        && rows.iter().any(|r| r.expanded.is_some());
+    let is_tree = props.arrangement != ProcessArrangement::All
+        && rows.iter().any(|r| r.expanded.is_some() || r.depth > 0);
 
     let visual_sort = col_kinds
         .iter()
@@ -297,18 +307,20 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
             let Some(item) = rows_for_tree.get(idx) else {
                 return TreeRow::leaf(0);
             };
+            let depth = item.depth.min(MAX_TREE_DEPTH);
             match item.expanded {
-                Some(open) => TreeRow::branch(
-                    item.depth,
-                    open,
-                    Message::ProcessToggleExpand(item.key.clone()),
-                ),
-                None => TreeRow::leaf(item.depth),
+                Some(open) => {
+                    TreeRow::branch(depth, open, Message::ProcessToggleExpand(item.key.clone()))
+                }
+                None => TreeRow::leaf(depth),
             }
         });
     }
 
-    tbl.expand().on_hover(Message::ProcessTableHovered).into()
+    tbl.key(props.arrangement)
+        .expand()
+        .on_hover(Message::ProcessTableHovered)
+        .into()
 }
 
 fn name_cell(item: &ProcessRow) -> View<Message> {
