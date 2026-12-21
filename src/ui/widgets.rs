@@ -9,8 +9,9 @@ use crate::tr;
 use crate::ui::palette;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
-    Align, Font, Insets, Page, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
-    column, desktop_icon, empty, icon, label, level_bar, list_row, overlay, paint, row, section,
+    Align, Button, Font, Insets, Page, Paint, Section, View, WidgetInput, WidgetLayout, WidgetLook,
+    button, column, desktop_icon, empty, icon, label, level_bar, list_row, overlay, paint, row,
+    section,
     style::{DIM, Style, control_radius},
     view_switcher, wrap_box,
 };
@@ -131,14 +132,12 @@ pub fn with_range_controls(page: Page<Message>, active: GraphRange, narrow: bool
     page.action(r1).action(r2).action(r3)
 }
 
-fn range_buttons(active: GraphRange) -> [View<Message>; 3] {
-    let make = |text: String, range: GraphRange| -> View<Message> {
-        let btn = button(text).small().on_press(Message::SetGraphRange(range));
-        if range == active {
-            btn.into()
-        } else {
-            btn.flat().into()
-        }
+fn range_buttons(active: GraphRange) -> [Button<Message>; 3] {
+    let make = |text: String, range: GraphRange| -> Button<Message> {
+        button(text)
+            .small()
+            .active(range == active)
+            .on_press(Message::SetGraphRange(range))
     };
     [
         make(tr!("range-1-min"), GraphRange::OneMinute),

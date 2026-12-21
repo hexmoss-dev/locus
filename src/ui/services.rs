@@ -154,13 +154,12 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
         .into_iter()
         .enumerate()
         {
-            let btn = button(name).small().on_press(Message::SetServiceScope(sc));
-            let view: View<Message> = if idx == scope_idx {
-                btn.into()
-            } else {
-                btn.flat().into()
-            };
-            page = page.leading(view);
+            page = page.leading(
+                button(name)
+                    .small()
+                    .active(idx == scope_idx)
+                    .on_press(Message::SetServiceScope(sc)),
+            );
         }
         page = page.action(filter_dd).action(search_btn);
     }

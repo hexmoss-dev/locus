@@ -120,6 +120,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
                 });
                 if entry.in_user_folder && !entry.in_system_folder {
                     let remove_btn = icon_button("user-trash-symbolic", tr!("action-remove"))
+                        .flat()
                         .on_press(Message::AskRemoveStartup(entry.clone()));
                     row![icon_view, View::from(sw).expand_width(), remove_btn]
                         .spacing(6.0)
