@@ -98,13 +98,12 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         .into_iter()
         .enumerate()
         {
-            let btn = button(name).small().on_press(Message::SetArrangement(arr));
-            let view: View<Message> = if idx == arr_index {
-                btn.into()
-            } else {
-                btn.flat().into()
-            };
-            page = page.leading(view);
+            page = page.leading(
+                button(name)
+                    .small()
+                    .active(idx == arr_index)
+                    .on_press(Message::SetArrangement(arr)),
+            );
         }
     }
 
