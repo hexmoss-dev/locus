@@ -241,6 +241,17 @@ pub enum DetailsTab {
     Network,
 }
 
+impl DetailsTab {
+    pub fn section(self) -> process_details::Section {
+        match self {
+            Self::Overview => process_details::Section::Overview,
+            Self::Threads => process_details::Section::Threads,
+            Self::Files => process_details::Section::Files,
+            Self::Network => process_details::Section::Network,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceFilter {
     All,
@@ -360,7 +371,11 @@ pub enum Message {
         is_policy: bool,
         ok: bool,
     },
-    ProcessDetailsLoaded(ProcessRowKey, Box<process_details::Details>),
+    ProcessDetailsLoaded(
+        ProcessRowKey,
+        process_details::Section,
+        Box<process_details::Details>,
+    ),
     CopyText(String, String),
 
     // Services

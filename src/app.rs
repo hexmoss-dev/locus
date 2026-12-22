@@ -27,6 +27,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SERVICES_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+/// Heavy detail tabs (`/proc/{pid}/task`, `/proc/{pid}/fd`, `/proc/{pid}/net`) refresh on a
+/// slower cadence on background ticks; tab switches and selection changes still read immediately.
+const HEAVY_DETAILS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 fn services_due_at(refreshed_at: Option<Instant>, now: Instant) -> bool {
     refreshed_at.is_none_or(|at| now.saturating_duration_since(at) >= SERVICES_REFRESH_INTERVAL)
@@ -77,6 +80,7 @@ pub struct LocusApp {
     selected_process: Option<ProcessRowKey>,
     process_table_hovered: bool,
     process_details_cache: Option<(ProcessRowKey, process_details::Details)>,
+    process_details_refreshed_at: Option<(ProcessRowKey, DetailsTab, Instant)>,
 
     // Services page state
     service_scope: ServiceScope,
@@ -207,6 +211,7 @@ impl LocusApp {
             selected_process: None,
             process_table_hovered: false,
             process_details_cache: None,
+            process_details_refreshed_at: None,
             service_scope: ServiceScope::System,
             service_filter: ServiceFilter::All,
             service_search_open: false,
@@ -365,13 +370,36 @@ impl LocusApp {
             return;
         };
         let key_owned = key.clone();
+        let tab = self.details_tab;
+        let section = tab.section();
         let pids = row.pids.clone();
+        self.process_details_refreshed_at = Some((key_owned.clone(), tab, Instant::now()));
         // SAFETY: sysconf(_SC_CLK_TCK) is a read-only POSIX query.
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
         self.details_task = Some(self.sender.spawn_blocking(move || {
-            let details = process_details::read(&pids, ticks);
-            Message::ProcessDetailsLoaded(key_owned, Box::new(details))
+            let details = process_details::read(&pids, ticks, section);
+            Message::ProcessDetailsLoaded(key_owned, section, Box::new(details))
         }));
+    }
+
+    fn refresh_process_details_if_due(&mut self) {
+        if self.details_tab == DetailsTab::Overview {
+            self.refresh_process_details();
+            return;
+        }
+        let Some(key) = &self.selected_process else {
+            return;
+        };
+        let due = self.process_details_refreshed_at.as_ref().is_none_or(
+            |(cached_key, cached_tab, at)| {
+                cached_key != key
+                    || *cached_tab != self.details_tab
+                    || at.elapsed() >= HEAVY_DETAILS_REFRESH_INTERVAL
+            },
+        );
+        if due {
+            self.refresh_process_details();
+        }
     }
 
     fn services_due(&self) -> bool {
@@ -578,7 +606,7 @@ impl LocusApp {
             // Schedule the 250ms baseline follow-up so rates and first graph points appear fast.
             self.baseline_timer = Some(self.sender.after(BASELINE, Message::Tick));
         } else if self.details_open && self.active_page != PageId::Services {
-            self.refresh_process_details();
+            self.refresh_process_details_if_due();
         }
     }
 
@@ -706,6 +734,9 @@ impl LocusApp {
                     return false;
                 }
                 self.details_tab = tab;
+                if self.details_open && self.active_page != PageId::Services {
+                    self.refresh_process_details();
+                }
                 true
             }
 
@@ -725,7 +756,7 @@ impl LocusApp {
             | Message::SetIdlePriority { .. }
             | Message::ProcessSignaled { .. }
             | Message::ProcessPriorityDone { .. }
-            | Message::ProcessDetailsLoaded(_, _)
+            | Message::ProcessDetailsLoaded(_, _, _)
             | Message::CopyText(_, _) => self.apply_process_message(message),
 
             // Services
@@ -935,11 +966,18 @@ impl LocusApp {
                 self.refresh_process_details();
                 false
             }
-            Message::ProcessDetailsLoaded(key, det) => {
+            Message::ProcessDetailsLoaded(key, section, det) => {
                 if self.selected_process.as_ref() != Some(&key) {
                     return false;
                 }
-                self.process_details_cache = Some((key, *det));
+                match &mut self.process_details_cache {
+                    Some((cached_key, cached)) if *cached_key == key => {
+                        cached.merge(section, *det);
+                    }
+                    cache => {
+                        *cache = Some((key, *det));
+                    }
+                }
                 true
             }
             Message::CopyText(text, toast_msg) => {
@@ -1424,31 +1462,35 @@ impl App for LocusApp {
             PageId::Gpu(slot) => performance::gpu_page(&perf_ctx, slot, &self.processes),
         };
 
-        let proc_det = self
-            .process_details_cache
-            .as_ref()
-            .filter(|(k, _)| self.selected_process.as_ref() == Some(k))
-            .map(|(_, d)| d);
-        let svc_det = self
-            .service_details_cache
-            .as_ref()
-            .filter(|(u, _)| self.selected_service.as_deref() == Some(u.as_str()))
-            .map(|(_, d)| d);
+        let info_panel = if self.details_open {
+            let proc_det = self
+                .process_details_cache
+                .as_ref()
+                .filter(|(k, _)| self.selected_process.as_ref() == Some(k))
+                .map(|(_, d)| d);
+            let svc_det = self
+                .service_details_cache
+                .as_ref()
+                .filter(|(u, _)| self.selected_service.as_deref() == Some(u.as_str()))
+                .map(|(_, d)| d);
 
-        let info_panel = details::view(details::DetailsProps {
-            active_page: &self.active_page,
-            selected_process: self.selected_process_row(),
-            process_details: proc_det,
-            details_tab: self.details_tab,
-            selected_service: self.selected_service_row(),
-            service_scope: self.service_scope,
-            service_details: svc_det,
-            service_log: &self.service_log_snippet,
-            history: &history,
-            range: self.settings.graph_range,
-            interval_secs,
-            palette: &palette,
-        });
+            details::view(details::DetailsProps {
+                active_page: &self.active_page,
+                selected_process: self.selected_process_row(),
+                process_details: proc_det,
+                details_tab: self.details_tab,
+                selected_service: self.selected_service_row(),
+                service_scope: self.service_scope,
+                service_details: svc_det,
+                service_log: &self.service_log_snippet,
+                history: &history,
+                range: self.settings.graph_range,
+                interval_secs,
+                palette: &palette,
+            })
+        } else {
+            meridian_toolkit::empty()
+        };
 
         let mut body = Body::sidebar(side, page)
             .window_title("Locus")
@@ -1941,7 +1983,8 @@ mod tests {
             nice: 5,
         });
         driver.run_until("nice applied off-thread", |_| {
-            process_details::read(&[(pid, started)], 100).nice == 5
+            process_details::read(&[(pid, started)], 100, process_details::Section::Overview).nice
+                == 5
         });
 
         driver.send(Message::SendSignalImmediate {
@@ -1989,6 +2032,58 @@ mod tests {
             )
         });
         assert!(!narrow_driver.shows("Performance"));
+    }
+
+    #[test]
+    fn closed_details_skips_info_panel_build_and_tab_switch_loads_section() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings::default(),
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.processes.is_empty() && !app.sampling_busy)
+        });
+        driver.send(Message::SetArrangement(ProcessArrangement::All));
+        driver.send(Message::ProcessRowPressed(0));
+        assert!(driver.with(|app| !app.details_open));
+        assert!(!driver.shows("Overview"));
+        assert!(driver.with(|app| app.process_details_cache.is_none()));
+
+        // Opening Details loads Overview only, leaving heavy tabs Pending.
+        driver.send(Message::ToggleDetails);
+        driver.run_until("overview loaded", |d| {
+            d.with(|app| {
+                app.process_details_cache
+                    .as_ref()
+                    .is_some_and(|(_, det)| det.overview_loaded)
+            })
+        });
+        assert!(driver.shows("Overview"));
+        assert!(driver.with(|app| {
+            let det = &app.process_details_cache.as_ref().unwrap().1;
+            det.threads == process_details::Loaded::Pending
+                && det.files == process_details::Loaded::Pending
+                && det.sockets == process_details::Loaded::Pending
+        }));
+
+        // Switching to Threads loads Threads while keeping Overview cached.
+        driver.send(Message::SetDetailsTab(DetailsTab::Threads));
+        driver.run_until("threads loaded", |d| {
+            d.with(|app| {
+                app.process_details_cache.as_ref().is_some_and(|(_, det)| {
+                    matches!(det.threads, process_details::Loaded::Ready(_))
+                })
+            })
+        });
+        assert!(driver.with(|app| {
+            let det = &app.process_details_cache.as_ref().unwrap().1;
+            det.overview_loaded
+                && det.files == process_details::Loaded::Pending
+                && det.sockets == process_details::Loaded::Pending
+        }));
     }
 
     #[cfg(feature = "demo")]

@@ -2,7 +2,7 @@
 //! plus the full journalctl log modal dialog.
 
 use crate::format;
-use crate::process_details;
+use crate::process_details::{self, Loaded};
 use crate::settings::GraphRange;
 use crate::state::{DetailsTab, FullLogModal, History, Message, PageId, ProcessRow, ServiceRow};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope, ServiceDetails};
@@ -195,7 +195,8 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
     }
     info_rows.push(kv_row(tr!("scope-user"), proc.user.clone(), true));
 
-    if let Some(det) = props.process_details {
+    let overview_details = props.process_details.filter(|det| det.overview_loaded);
+    if let Some(det) = overview_details {
         info_rows.push(kv_row(
             tr!("details-tab-threads"),
             det.threads_count.to_string(),
@@ -226,7 +227,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
     }
 
     // Quick scheduling priority controls.
-    if let Some(det) = props.process_details {
+    if let Some(det) = overview_details {
         let pids = proc.pids.clone();
         let prio_buttons: Vec<View<Message>> = vec![
             button(tr!("priority-high"))
@@ -269,14 +270,13 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
 }
 
 fn process_threads(details: Option<&process_details::Details>) -> View<Message> {
-    let Some(det) = details else {
+    let Some(Loaded::Ready(threads)) = details.map(|det| &det.threads) else {
         return empty_state("system-run-symbolic", tr!("details-loading-threads")).into();
     };
-    if det.threads.is_empty() {
+    if threads.is_empty() {
         return empty_state("system-run-symbolic", tr!("details-no-threads")).into();
     }
-    let rows: Vec<View<Message>> = det
-        .threads
+    let rows: Vec<View<Message>> = threads
         .iter()
         .take(60)
         .map(|t| {
@@ -289,13 +289,16 @@ fn process_threads(details: Option<&process_details::Details>) -> View<Message> 
 }
 
 fn process_files(details: Option<&process_details::Details>) -> View<Message> {
-    let Some(det) = details else {
-        return empty_state("folder-symbolic", tr!("details-loading-files")).into();
-    };
-    let Some(files) = &det.files else {
-        return empty_state("dialog-password-symbolic", tr!("permission-denied"))
-            .description(tr!("details-files-denied"))
-            .into();
+    let files = match details.map(|det| &det.files) {
+        None | Some(Loaded::Pending) => {
+            return empty_state("folder-symbolic", tr!("details-loading-files")).into();
+        }
+        Some(Loaded::Denied) => {
+            return empty_state("dialog-password-symbolic", tr!("permission-denied"))
+                .description(tr!("details-files-denied"))
+                .into();
+        }
+        Some(Loaded::Ready(files)) => files,
     };
     if files.is_empty() {
         return empty_state("folder-symbolic", tr!("details-no-files")).into();
@@ -328,13 +331,17 @@ fn process_files(details: Option<&process_details::Details>) -> View<Message> {
 }
 
 fn process_network(details: Option<&process_details::Details>) -> View<Message> {
-    let Some(det) = details else {
-        return empty_state("network-wired-symbolic", tr!("details-loading-connections")).into();
-    };
-    let Some(sockets) = &det.sockets else {
-        return empty_state("dialog-password-symbolic", tr!("permission-denied"))
-            .description(tr!("details-sockets-denied"))
-            .into();
+    let sockets = match details.map(|det| &det.sockets) {
+        None | Some(Loaded::Pending) => {
+            return empty_state("network-wired-symbolic", tr!("details-loading-connections"))
+                .into();
+        }
+        Some(Loaded::Denied) => {
+            return empty_state("dialog-password-symbolic", tr!("permission-denied"))
+                .description(tr!("details-sockets-denied"))
+                .into();
+        }
+        Some(Loaded::Ready(sockets)) => sockets,
     };
     if sockets.is_empty() {
         return empty_state("network-wired-symbolic", tr!("details-no-sockets")).into();
