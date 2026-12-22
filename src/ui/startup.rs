@@ -9,8 +9,8 @@ use crate::tr;
 use crate::ui::widgets::{app_icon, stat_card};
 use meridian_toolkit::{
     Align, Font, Insets, Page, Section, View, WidgetInput, WidgetLayout, WidgetLook, button,
-    column, dialog, empty_state, icon_button, label, lazy_list, list_row, row, search_entry,
-    section, sections, style::DIM, switch_row, wrap_box,
+    column, dialog, empty_state, icon_button, label, lazy_list, list_row, overlay, row,
+    search_entry, section, sections, spinner, style::DIM, switch_row, wrap_box,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -165,19 +165,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
 }
 
 /// Modal dialog listing installed desktop apps to add to session autostart.
-pub fn add_app_dialog(apps: &[AddAppEntry], query: &str) -> View<Message> {
-    let needle = query.trim().to_lowercase();
-    let filtered: Rc<[AddAppEntry]> = Rc::from(
-        apps.iter()
-            .filter(|a| {
-                needle.is_empty()
-                    || a.name.to_lowercase().contains(&needle)
-                    || a.comment.to_lowercase().contains(&needle)
-            })
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
-
+pub fn add_app_dialog(apps: &[AddAppEntry], query: &str, loading: bool) -> View<Message> {
     let field = search_entry(
         query,
         tr!("startup-search-apps-placeholder"),
@@ -185,27 +173,44 @@ pub fn add_app_dialog(apps: &[AddAppEntry], query: &str) -> View<Message> {
     )
     .autofocus();
 
-    let list_view: View<Message> = if filtered.is_empty() {
-        empty_state("system-search-symbolic", tr!("startup-no-matching-apps"))
-            .min_size(0.0, 220.0)
+    let list_view: View<Message> = if loading {
+        overlay![spinner().align(Align::Center, Align::Center)]
+            .min_size(0.0, 320.0)
             .into()
     } else {
-        let count = filtered.len();
-        let items = Rc::clone(&filtered);
-        lazy_list(count, 54.0, move |idx| -> View<Message> {
-            let Some(app) = items.get(idx) else {
-                return label("").into();
-            };
-            let mut r = list_row(app.name.clone())
-                .prefix(app_icon::<Message>(app.icon.as_deref(), 28.0))
-                .on_press(Message::AddStartupApp(app.desktop_id.clone()));
-            if !app.comment.is_empty() {
-                r = r.subtitle(app.comment.clone());
-            }
-            r.into()
-        })
-        .min_size(0.0, 320.0)
-        .into()
+        let needle = query.trim().to_lowercase();
+        let filtered: Rc<[AddAppEntry]> = Rc::from(
+            apps.iter()
+                .filter(|a| {
+                    needle.is_empty()
+                        || a.name.to_lowercase().contains(&needle)
+                        || a.comment.to_lowercase().contains(&needle)
+                })
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        if filtered.is_empty() {
+            empty_state("system-search-symbolic", tr!("startup-no-matching-apps"))
+                .min_size(0.0, 220.0)
+                .into()
+        } else {
+            let count = filtered.len();
+            let items = Rc::clone(&filtered);
+            lazy_list(count, 54.0, move |idx| -> View<Message> {
+                let Some(app) = items.get(idx) else {
+                    return label("").into();
+                };
+                let mut r = list_row(app.name.clone())
+                    .prefix(app_icon::<Message>(app.icon.as_deref(), 28.0))
+                    .on_press(Message::AddStartupApp(app.desktop_id.clone()));
+                if !app.comment.is_empty() {
+                    r = r.subtitle(app.comment.clone());
+                }
+                r.into()
+            })
+            .min_size(0.0, 320.0)
+            .into()
+        }
     };
 
     let body = column![field, list_view]
