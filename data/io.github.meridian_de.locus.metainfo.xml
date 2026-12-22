@@ -39,31 +39,31 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/processes.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.4.0/data/screenshots/processes.png</image>
       <caption>Find the apps and processes that keep the machine busy</caption>
       <caption xml:lang="uk">Знайдіть програми й процеси, які навантажують машину</caption>
       <caption xml:lang="ru">Найдите приложения и процессы, которые нагружают машину</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/cpu.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.4.0/data/screenshots/cpu.png</image>
       <caption>Watch the processor over the last minutes, and see what is using it</caption>
       <caption xml:lang="uk">Стежте за процесором в останні хвилини й дивіться, що його навантажує</caption>
       <caption xml:lang="ru">Следите за процессором в последние минуты и смотрите, что его нагружает</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/memory.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.4.0/data/screenshots/memory.png</image>
       <caption>Track memory composition, swap, and pressure over time</caption>
       <caption xml:lang="uk">Стежте за складом пам’яті, підкачкою та тиском пам’яті в часі</caption>
       <caption xml:lang="ru">Следите за составом памяти, подкачкой и нехваткой памяти во времени</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/gpus.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.4.0/data/screenshots/gpus.png</image>
       <caption>Follow each graphics card's usage, video memory and temperature</caption>
       <caption xml:lang="uk">Стежте за навантаженням, відеопам’яттю й температурою кожної відеокарти</caption>
       <caption xml:lang="ru">Следите за нагрузкой, видеопамятью и температурой каждой видеокарты</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.3.1/data/screenshots/startup.png</image>
+      <image>https://raw.githubusercontent.com/meridian-de/locus/v0.4.0/data/screenshots/startup.png</image>
       <caption>Choose what starts with the session and see how long the last boot took</caption>
       <caption xml:lang="uk">Вибирайте, що запускається разом із сеансом, і дивіться, скільки тривало останнє завантаження</caption>
       <caption xml:lang="ru">Выбирайте, что запускается вместе с сеансом, и смотрите, сколько длилась последняя загрузка</caption>
