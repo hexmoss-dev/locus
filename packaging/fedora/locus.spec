@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.3.6
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,10 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Tue Dec 22 2026 sachesi <xsachesi@pm.me> - 0.4.0-1
+- Filter Apps tab to desktop applications, expand Tree by default, and adopt satin icon
+- Release 0.4.0 against meridian-toolkit 0.7.0 crates
+
 * Fri Dec 18 2026 sachesi <xsachesi@pm.me> - 0.3.6-1
 - Float narrow view switchers in the bottom bar and mark active search buttons
 - Release 0.3.6 against meridian-toolkit 0.6.1 crates
