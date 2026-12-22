@@ -2,7 +2,8 @@
 //! driver: amdgpu reports how busy a card is and its video memory, most drivers a
 //! temperature, and some nothing at all.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -35,12 +36,54 @@ pub struct Gpu {
     pub engines: Vec<(String, f64)>,
 }
 
+struct HwmonPaths {
+    temp: PathBuf,
+    power_average: PathBuf,
+    power_input: PathBuf,
+    clock: PathBuf,
+    fan: PathBuf,
+}
+
+impl HwmonPaths {
+    fn new(hwmon: &Path) -> Self {
+        Self {
+            temp: hwmon.join("temp1_input"),
+            power_average: hwmon.join("power1_average"),
+            power_input: hwmon.join("power1_input"),
+            clock: hwmon.join("freq1_input"),
+            fan: hwmon.join("fan1_input"),
+        }
+    }
+}
+
 /// A card found when the sampler started.
 pub struct Card {
-    device: PathBuf,
+    runtime_status: PathBuf,
+    busy_percent: PathBuf,
+    vram_used: PathBuf,
+    vram_total: PathBuf,
     slot: Arc<str>,
     name: Option<Arc<str>>,
-    hwmon: Option<PathBuf>,
+    hwmon: Option<HwmonPaths>,
+}
+
+impl Card {
+    fn from_device(
+        device: &Path,
+        slot: Arc<str>,
+        name: Option<Arc<str>>,
+        hwmon: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            runtime_status: device.join("power/runtime_status"),
+            busy_percent: device.join("gpu_busy_percent"),
+            vram_used: device.join("mem_info_vram_used"),
+            vram_total: device.join("mem_info_vram_total"),
+            slot,
+            name,
+            hwmon: hwmon.as_deref().map(HwmonPaths::new),
+        }
+    }
 }
 
 /// The display controllers behind /sys/class/drm, in the order the kernel numbered them.
@@ -81,19 +124,19 @@ pub fn cards() -> Vec<Card> {
             .ok()
             .and_then(|mut entries| entries.next()?.ok())
             .map(|entry| entry.path());
-        cards.push(Card {
-            name: card_name(&device).map(Arc::from),
-            device,
+        cards.push(Card::from_device(
+            &device,
             slot,
+            card_name(&device).map(Arc::from),
             hwmon,
-        });
+        ));
     }
     cards
 }
 
 impl Card {
-    /// Reads the card; `detail` adds what only its page shows.
-    pub fn read(&self, detail: bool) -> Gpu {
+    /// Reads the card into a reused `scratch` buffer; `detail` adds what only its page shows.
+    pub fn read(&self, detail: bool, scratch: &mut String) -> Gpu {
         let mut gpu = Gpu {
             slot: self.slot.clone(),
             name: self.name.clone(),
@@ -108,26 +151,26 @@ impl Card {
         };
         // Reading the driver's files wakes a card that has powered down while idle, as
         // the second card of a laptop does, and keeps it from ever powering down again.
-        if read(&self.device.join("power/runtime_status")).as_deref() == Some("suspended") {
+        if read_into(&self.runtime_status, scratch) == Some("suspended") {
             gpu.usage = Some(0.0);
             gpu.asleep = true;
             return gpu;
         }
-        gpu.usage = number(&self.device.join("gpu_busy_percent")).map(|busy| busy as f64);
-        gpu.memory = number(&self.device.join("mem_info_vram_used"))
-            .zip(number(&self.device.join("mem_info_vram_total")))
+        gpu.usage = number_into(&self.busy_percent, scratch).map(|busy| busy as f64);
+        gpu.memory = number_into(&self.vram_used, scratch)
+            .zip(number_into(&self.vram_total, scratch))
             .filter(|(_, total)| *total > 0);
         gpu.temperature = self
             .hwmon
             .as_ref()
-            .and_then(|hwmon| number(&hwmon.join("temp1_input")))
+            .and_then(|hwmon| number_into(&hwmon.temp, scratch))
             .map(|millidegrees| millidegrees as f64 / 1000.0);
         if detail && let Some(hwmon) = &self.hwmon {
-            gpu.power = number(&hwmon.join("power1_average"))
-                .or_else(|| number(&hwmon.join("power1_input")))
+            gpu.power = number_into(&hwmon.power_average, scratch)
+                .or_else(|| number_into(&hwmon.power_input, scratch))
                 .map(|microwatts| microwatts as f64 / 1e6);
-            gpu.clock = number(&hwmon.join("freq1_input")).map(|hertz| hertz as f64);
-            gpu.fan = number(&hwmon.join("fan1_input"));
+            gpu.clock = number_into(&hwmon.clock, scratch).map(|hertz| hertz as f64);
+            gpu.fan = number_into(&hwmon.fan, scratch);
         }
         gpu
     }
@@ -187,8 +230,14 @@ fn read(path: &Path) -> Option<String> {
     Some(text)
 }
 
-fn number(path: &Path) -> Option<u64> {
-    read(path)?.parse().ok()
+fn read_into<'a>(path: &Path, scratch: &'a mut String) -> Option<&'a str> {
+    scratch.clear();
+    File::open(path).ok()?.read_to_string(scratch).ok()?;
+    Some(scratch.trim_end())
+}
+
+fn number_into(path: &Path, scratch: &mut String) -> Option<u64> {
+    read_into(path, scratch)?.parse().ok()
 }
 
 #[cfg(test)]
@@ -242,20 +291,16 @@ mod tests {
         ] {
             fs::write(device.join(file), value).unwrap();
         }
-        let card = Card {
-            device: device.clone(),
-            slot: Arc::from("0000:2d:00.0"),
-            name: None,
-            hwmon: Some(hwmon),
-        };
+        let card = Card::from_device(&device, Arc::from("0000:2d:00.0"), None, Some(hwmon));
+        let mut scratch = String::new();
 
-        let awake = card.read(false);
+        let awake = card.read(false, &mut scratch);
         assert_eq!(awake.usage, Some(37.0));
         assert_eq!(awake.memory, Some((20_725_760, 8_589_934_592)));
         assert_eq!(awake.temperature, Some(44.5));
 
         fs::write(device.join("power/runtime_status"), "suspended\n").unwrap();
-        let asleep = card.read(false);
+        let asleep = card.read(false, &mut scratch);
         fs::remove_dir_all(&device).unwrap();
         assert_eq!(asleep.usage, Some(0.0));
         assert!(asleep.asleep && !awake.asleep);

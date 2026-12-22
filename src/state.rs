@@ -387,7 +387,7 @@ pub enum Message {
     ServiceRowPressed(usize),
     ServiceRowStepped(usize),
     ServicesLoaded(ServiceScope, Result<Vec<ServiceRow>, String>),
-    ServiceDetailsLoaded(String, Result<ServiceDetails, String>, String),
+    ServiceDetailsLoaded(String, Result<ServiceDetails, String>, Option<String>),
     RunServiceAction(ServiceScope, String, ServiceAction),
     ServiceActionDone(String, Result<(), String>),
     OpenFullLog(ServiceScope, String),

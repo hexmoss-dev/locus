@@ -554,7 +554,11 @@ impl Sampler {
         }
 
         let gpu_detail = focus == Some(Focus::Gpu);
-        system.gpus = self.gpus.iter().map(|card| card.read(gpu_detail)).collect();
+        system.gpus = self
+            .gpus
+            .iter()
+            .map(|card| card.read(gpu_detail, &mut self.text))
+            .collect();
         system
     }
 

@@ -27,12 +27,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SERVICES_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+const SERVICE_LOG_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// Heavy detail tabs (`/proc/{pid}/task`, `/proc/{pid}/fd`, `/proc/{pid}/net`) refresh on a
 /// slower cadence on background ticks; tab switches and selection changes still read immediately.
 const HEAVY_DETAILS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 fn services_due_at(refreshed_at: Option<Instant>, now: Instant) -> bool {
     refreshed_at.is_none_or(|at| now.saturating_duration_since(at) >= SERVICES_REFRESH_INTERVAL)
+}
+
+fn service_log_due_at(refreshed: Option<&(String, Instant)>, unit: &str, now: Instant) -> bool {
+    refreshed.is_none_or(|(cached_unit, at)| {
+        cached_unit != unit || now.saturating_duration_since(*at) >= SERVICE_LOG_REFRESH_INTERVAL
+    })
 }
 
 enum SampleSource {
@@ -95,6 +102,7 @@ pub struct LocusApp {
     services_refreshed_at: Option<Instant>,
     services_error: Option<String>,
     service_details_cache: Option<(String, ServiceDetails)>,
+    service_log_refreshed: Option<(String, Instant)>,
     service_log_snippet: String,
     full_log: Option<FullLogModal>,
 
@@ -227,6 +235,7 @@ impl LocusApp {
             services_refreshed_at: None,
             services_error: None,
             service_details_cache: None,
+            service_log_refreshed: None,
             service_log_snippet: String::new(),
             full_log: None,
             startup_entries: Vec::new(),
@@ -267,7 +276,7 @@ impl LocusApp {
     }
 
     fn current_interval(&self) -> Duration {
-        let secs = if self.active_page == PageId::Processes {
+        let secs = if !self.suspended && self.active_page == PageId::Processes {
             self.settings.processes_interval
         } else {
             self.settings.resources_interval
@@ -421,7 +430,7 @@ impl LocusApp {
                 states
                     .into_iter()
                     .map(|state| {
-                        let (memory, _) = usage.get(&state.name).copied().unwrap_or((0, 0));
+                        let memory = usage.get(&state.name).copied().unwrap_or(0);
                         ServiceRow { state, memory }
                     })
                     .collect()
@@ -430,7 +439,22 @@ impl LocusApp {
         }));
     }
 
-    fn refresh_service_details(&mut self) {
+    fn service_log_reuse_signature(
+        &self,
+        unit: &str,
+        force_log: bool,
+        now: Instant,
+    ) -> Option<(u32, u64)> {
+        if force_log || service_log_due_at(self.service_log_refreshed.as_ref(), unit, now) {
+            return None;
+        }
+        self.service_details_cache
+            .as_ref()
+            .filter(|(u, _)| u == unit)
+            .map(|(_, d)| (d.main_pid, d.active_since_usec))
+    }
+
+    fn refresh_service_details(&mut self, force_log: bool) {
         if !self.details_open || self.active_page != PageId::Services {
             return;
         }
@@ -438,9 +462,19 @@ impl LocusApp {
             return;
         };
         let scope = self.service_scope;
+        let cached_sig = self.service_log_reuse_signature(&unit, force_log, Instant::now());
         self.service_details_task = Some(self.sender.spawn_blocking(move || {
             let details = systemd::read_details(scope, &unit);
-            let log = systemd::read_log(scope, &unit, 25).unwrap_or_default();
+            let unchanged = matches!(
+                (&details, cached_sig),
+                (Ok(det), Some((pid, since)))
+                    if det.main_pid == pid && det.active_since_usec == since
+            );
+            let log = if unchanged {
+                None
+            } else {
+                Some(systemd::read_log(scope, &unit, 25).unwrap_or_default())
+            };
             Message::ServiceDetailsLoaded(unit, details, log)
         }));
     }
@@ -453,30 +487,20 @@ impl LocusApp {
         let has_systemd = self.systemd_available;
         self.startup_task = Some(self.sender.spawn_blocking(move || {
             let entries = autostart::list();
-            let mut start_times = HashMap::new();
-            if has_systemd {
-                for entry in &entries {
-                    let unit = autostart::unit_of(&entry.id);
-                    if let Some(dur) = systemd::unit_start_time(ServiceScope::User, &unit) {
-                        start_times.insert(entry.id.clone(), dur);
-                    }
-                }
-            }
-            let boot = if has_systemd {
-                systemd::read_boot_times().ok().flatten()
+            let telemetry = if has_systemd {
+                let units: Vec<(String, String)> = entries
+                    .iter()
+                    .map(|entry| (entry.id.clone(), autostart::unit_of(&entry.id)))
+                    .collect();
+                systemd::read_startup_telemetry(&units, 6)
             } else {
-                None
-            };
-            let slowest = if has_systemd {
-                systemd::slowest_services(6).unwrap_or_default()
-            } else {
-                Vec::new()
+                systemd::StartupTelemetry::default()
             };
             Message::StartupLoaded {
                 entries,
-                start_times,
-                boot,
-                slowest,
+                start_times: telemetry.start_times,
+                boot: telemetry.boot,
+                slowest: telemetry.slowest,
             }
         }));
     }
@@ -676,12 +700,13 @@ impl LocusApp {
                     && self.services_due()
                 {
                     self.refresh_services();
-                    self.refresh_service_details();
+                    self.refresh_service_details(false);
                 }
                 false
             }
             Message::WindowChanged(geom) => {
                 let was_suspended = self.suspended;
+                let prev_interval = self.current_interval();
                 self.suspended = geom.state.suspended;
                 let prev = (
                     self.settings.window_width,
@@ -706,13 +731,13 @@ impl LocusApp {
                     self.trigger_sample();
                     return true;
                 }
-                false
+                self.current_interval() != prev_interval
             }
             Message::ToggleDetails => {
                 self.details_open = !self.details_open;
                 if self.details_open {
                     if self.active_page == PageId::Services {
-                        self.refresh_service_details();
+                        self.refresh_service_details(true);
                     } else {
                         self.refresh_process_details();
                     }
@@ -728,7 +753,7 @@ impl LocusApp {
             Message::OpenServiceDetails(unit) => {
                 self.selected_service = Some(unit);
                 self.details_open = true;
-                self.refresh_service_details();
+                self.refresh_service_details(true);
                 true
             }
             Message::SetDetailsTab(tab) => {
@@ -1000,6 +1025,7 @@ impl LocusApp {
                 self.service_scope = scope;
                 self.selected_service = None;
                 self.service_details_cache = None;
+                self.service_log_refreshed = None;
                 self.service_log_snippet.clear();
                 self.refresh_services();
                 true
@@ -1064,7 +1090,7 @@ impl LocusApp {
                     return false;
                 }
                 self.selected_service = Some(row.state.name.clone());
-                self.refresh_service_details();
+                self.refresh_service_details(true);
                 true
             }
             Message::ServicesLoaded(scope, result) => {
@@ -1094,9 +1120,12 @@ impl LocusApp {
                     return false;
                 }
                 if let Ok(det) = details {
-                    self.service_details_cache = Some((unit, det));
+                    self.service_details_cache = Some((unit.clone(), det));
                 }
-                self.service_log_snippet = log;
+                if let Some(log) = log {
+                    self.service_log_refreshed = Some((unit, Instant::now()));
+                    self.service_log_snippet = log;
+                }
                 true
             }
             Message::RunServiceAction(scope, unit, action) => {
@@ -1114,7 +1143,7 @@ impl LocusApp {
                         self.sender
                             .toast(tr!("toast-service-updated", unit = &unit));
                         self.refresh_services();
-                        self.refresh_service_details();
+                        self.refresh_service_details(true);
                     }
                     Err(err) => {
                         self.sender.toast(format!("{unit}: {err}"));
@@ -1797,6 +1826,75 @@ mod tests {
     }
 
     #[test]
+    fn service_log_refreshes_periodically_even_when_pid_and_timestamp_match() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings::default(),
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        let unit = "sshd.service".to_owned();
+        let details = ServiceDetails {
+            main_pid: 4242,
+            active_since_usec: 1_700_000_000,
+            ..ServiceDetails::default()
+        };
+        driver.send(Message::OpenServiceDetails(unit.clone()));
+        driver.send(Message::ServiceDetailsLoaded(
+            unit.clone(),
+            Ok(details.clone()),
+            Some("first line".to_owned()),
+        ));
+
+        let loaded_at = driver
+            .with(|app| app.service_log_refreshed.as_ref().map(|(_, at)| *at))
+            .expect("log refresh timestamp recorded");
+        assert_eq!(
+            driver.with(|app| app.service_log_reuse_signature(&unit, false, loaded_at)),
+            Some((4242, 1_700_000_000))
+        );
+        assert_eq!(
+            driver.with(|app| app.service_log_reuse_signature(&unit, true, loaded_at)),
+            None
+        );
+        assert_eq!(
+            driver.with(|app| app.service_log_reuse_signature("other.service", false, loaded_at)),
+            None
+        );
+        assert_eq!(
+            driver.with(|app| app.service_log_reuse_signature(
+                &unit,
+                false,
+                loaded_at + SERVICE_LOG_REFRESH_INTERVAL - Duration::from_millis(1),
+            )),
+            Some((4242, 1_700_000_000))
+        );
+        assert_eq!(
+            driver.with(|app| app.service_log_reuse_signature(
+                &unit,
+                false,
+                loaded_at + SERVICE_LOG_REFRESH_INTERVAL,
+            )),
+            None
+        );
+
+        driver.send(Message::ServiceDetailsLoaded(
+            unit.clone(),
+            Ok(details),
+            None,
+        ));
+        assert_eq!(
+            driver.with(|app| app.service_log_refreshed.as_ref().map(|(_, at)| *at)),
+            Some(loaded_at)
+        );
+        assert_eq!(
+            driver.with(|app| app.service_log_snippet.clone()),
+            "first line"
+        );
+    }
+
+    #[test]
     fn processes_tabs_switch_cleanly_between_apps_tree_and_all() {
         let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
             LocusApp::new(sender, Settings::default())
@@ -2086,6 +2184,38 @@ mod tests {
                 && det.files == process_details::Loaded::Pending
                 && det.sockets == process_details::Loaded::Pending
         }));
+    }
+
+    #[test]
+    fn suspended_window_uses_resources_interval_for_graphs() {
+        let settings = Settings {
+            processes_interval: 1,
+            resources_interval: 5,
+            ..Settings::default()
+        };
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                settings,
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        assert_eq!(
+            driver.with(|app| app.current_interval()),
+            Duration::from_secs(1)
+        );
+        let mut suspended = WindowState::default();
+        suspended.suspended = true;
+        driver.set_window_state(suspended);
+        assert_eq!(
+            driver.with(|app| app.current_interval()),
+            Duration::from_secs(5)
+        );
+        driver.set_window_state(WindowState::default());
+        assert_eq!(
+            driver.with(|app| app.current_interval()),
+            Duration::from_secs(1)
+        );
     }
 
     #[cfg(feature = "demo")]
