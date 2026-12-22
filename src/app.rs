@@ -30,9 +30,15 @@ fn services_due_at(refreshed_at: Option<Instant>, now: Instant) -> bool {
     refreshed_at.is_none_or(|at| now.saturating_duration_since(at) >= SERVICES_REFRESH_INTERVAL)
 }
 
+enum SampleSource {
+    Live(Arc<Mutex<Sampler>>),
+    #[cfg(feature = "demo")]
+    Demo(Arc<Mutex<crate::demo::DemoSampler>>),
+}
+
 pub struct LocusApp {
     sender: Sender<Message>,
-    sampler: Arc<Mutex<Sampler>>,
+    source: SampleSource,
     settings: Settings,
     my_uid: u32,
     systemd_available: bool,
@@ -104,10 +110,52 @@ impl LocusApp {
         // SAFETY: geteuid is always safe to call and returns the process's effective UID.
         let my_uid = unsafe { libc::geteuid() };
         let systemd_available = systemd::is_running();
-
-        let mut app = Self {
+        let mut app = Self::with_source(
             sender,
-            sampler: Arc::new(Mutex::new(Sampler::new())),
+            SampleSource::Live(Arc::new(Mutex::new(Sampler::new()))),
+            settings,
+            my_uid,
+            systemd_available,
+        );
+        app.trigger_sample();
+        app
+    }
+
+    #[cfg(feature = "demo")]
+    pub fn new_demo(sender: Sender<Message>, settings: Settings) -> Self {
+        format::set_binary(settings.binary_units);
+        let mut demo_sampler = crate::demo::DemoSampler::new();
+        let (history, snapshot) = demo_sampler.seed_history();
+        let startup = crate::demo::startup_data();
+        let mut app = Self::with_source(
+            sender,
+            SampleSource::Demo(Arc::new(Mutex::new(demo_sampler))),
+            settings,
+            crate::demo::uid(),
+            false,
+        );
+        app.history = history;
+        app.system = snapshot.system;
+        app.processes = snapshot.processes.unwrap_or_default();
+        app.startup_entries = startup.entries;
+        app.startup_times = startup.start_times;
+        app.boot_times = startup.boot;
+        app.slowest_services = startup.slowest;
+        app.startup_loaded = true;
+        app.rebuild_process_rows();
+        app
+    }
+
+    fn with_source(
+        sender: Sender<Message>,
+        source: SampleSource,
+        settings: Settings,
+        my_uid: u32,
+        systemd_available: bool,
+    ) -> Self {
+        Self {
+            sender,
+            source,
             settings,
             my_uid,
             systemd_available,
@@ -165,10 +213,24 @@ impl LocusApp {
             add_app_query: String::new(),
             installed_apps: Vec::new(),
             confirm: None,
-        };
+        }
+    }
 
-        app.trigger_sample();
-        app
+    fn is_demo(&self) -> bool {
+        #[cfg(feature = "demo")]
+        {
+            matches!(self.source, SampleSource::Demo(_))
+        }
+        #[cfg(not(feature = "demo"))]
+        {
+            false
+        }
+    }
+
+    fn save_settings(&self) {
+        if !self.is_demo() {
+            self.settings.save();
+        }
     }
 
     fn current_interval(&self) -> Duration {
@@ -193,11 +255,23 @@ impl LocusApp {
             self.active_page
                 .sampler_scope(self.details_open, self.selected_process.is_some())
         };
-        let sampler = Arc::clone(&self.sampler);
-        self.sample_task = Some(self.sender.spawn_blocking(move || {
-            let mut guard = sampler.lock().unwrap_or_else(|e| e.into_inner());
-            Message::SnapshotArrived(Box::new(guard.sample(scope)))
-        }));
+        match &self.source {
+            SampleSource::Live(sampler) => {
+                let sampler = Arc::clone(sampler);
+                self.sample_task = Some(self.sender.spawn_blocking(move || {
+                    let mut guard = sampler.lock().unwrap_or_else(|e| e.into_inner());
+                    Message::SnapshotArrived(Box::new(guard.sample(scope)))
+                }));
+            }
+            #[cfg(feature = "demo")]
+            SampleSource::Demo(demo) => {
+                let demo = Arc::clone(demo);
+                self.sample_task = Some(self.sender.spawn_blocking(move || {
+                    let mut guard = demo.lock().unwrap_or_else(|e| e.into_inner());
+                    Message::SnapshotArrived(Box::new(guard.sample(scope)))
+                }));
+            }
+        }
     }
 
     fn refresh_process_rows_for_snapshot(&mut self) {
@@ -252,7 +326,7 @@ impl LocusApp {
     }
 
     fn refresh_process_details(&mut self) {
-        if !self.details_open || self.suspended {
+        if self.is_demo() || !self.details_open || self.suspended {
             return;
         }
         let Some(key) = &self.selected_process else {
@@ -313,6 +387,9 @@ impl LocusApp {
     }
 
     fn refresh_startup(&mut self) {
+        if self.is_demo() {
+            return;
+        }
         self.startup_loaded = true;
         let has_systemd = self.systemd_available;
         self.startup_task = Some(self.sender.spawn_blocking(move || {
@@ -346,6 +423,9 @@ impl LocusApp {
     }
 
     fn send_signal(&self, pids: &[(u32, u64)], name: &str, signal: i32) {
+        if self.is_demo() {
+            return;
+        }
         let mut sent = 0usize;
         let mut denied = false;
         let mut vanished = 0usize;
@@ -562,7 +642,7 @@ impl LocusApp {
                         self.settings.window_maximized,
                     )
                 {
-                    self.settings.save();
+                    self.save_settings();
                 }
                 if was_suspended && !self.suspended {
                     self.trigger_sample();
@@ -666,7 +746,7 @@ impl LocusApp {
                 }
                 self.settings.arrangement = arr;
                 self.process_table_hovered = false;
-                self.settings.save();
+                self.save_settings();
                 self.rebuild_process_rows();
                 true
             }
@@ -751,6 +831,9 @@ impl LocusApp {
                 false
             }
             Message::SetNice { pids, nice } => {
+                if self.is_demo() {
+                    return false;
+                }
                 let mut ok = true;
                 for (pid, start_time) in pids {
                     if process_details::set_nice(pid, start_time, nice).is_err() {
@@ -766,6 +849,9 @@ impl LocusApp {
                 false
             }
             Message::SetIdlePriority { pids, idle } => {
+                if self.is_demo() {
+                    return false;
+                }
                 let mut ok = true;
                 for (pid, start_time) in pids {
                     if process_details::set_in_background(pid, start_time, idle).is_err() {
@@ -983,6 +1069,13 @@ impl LocusApp {
                 true
             }
             Message::ToggleStartupEntry(entry, enabled) => {
+                if self.is_demo() {
+                    if let Some(target) = self.startup_entries.iter_mut().find(|e| e.id == entry.id)
+                    {
+                        target.enabled = enabled;
+                    }
+                    return true;
+                }
                 self.sender
                     .spawn_blocking(move || {
                         Message::StartupChanged(
@@ -999,17 +1092,14 @@ impl LocusApp {
             Message::OpenAddAppDialog => {
                 let existing: HashSet<&str> =
                     self.startup_entries.iter().map(|e| e.id.as_str()).collect();
-                let mut list: Vec<AddAppEntry> = apps::all()
-                    .into_iter()
-                    .filter(|entry| entry.shows() && !existing.contains(entry.app_id()))
-                    .map(|entry| AddAppEntry {
-                        desktop_id: entry.id().to_owned(),
-                        name: entry.name(),
-                        comment: entry.comment().unwrap_or_default(),
-                        icon: entry.string("Icon").filter(|i| !i.is_empty()),
-                    })
-                    .collect();
-                list.sort_by_key(|a| a.name.to_lowercase());
+                #[cfg(feature = "demo")]
+                let list = if self.is_demo() {
+                    crate::demo::addable_apps(&existing)
+                } else {
+                    Self::collect_installed_apps(&existing)
+                };
+                #[cfg(not(feature = "demo"))]
+                let list = Self::collect_installed_apps(&existing);
                 self.installed_apps = list;
                 self.add_app_query.clear();
                 self.add_app_open = true;
@@ -1024,6 +1114,9 @@ impl LocusApp {
             }
             Message::AddStartupApp(desktop_id) => {
                 self.add_app_open = false;
+                if self.is_demo() {
+                    return true;
+                }
                 self.sender
                     .spawn_blocking(move || {
                         Message::StartupChanged(
@@ -1051,6 +1144,21 @@ impl LocusApp {
         }
     }
 
+    fn collect_installed_apps(existing: &HashSet<&str>) -> Vec<AddAppEntry> {
+        let mut list: Vec<AddAppEntry> = apps::all()
+            .into_iter()
+            .filter(|entry| entry.shows() && !existing.contains(entry.app_id()))
+            .map(|entry| AddAppEntry {
+                desktop_id: entry.id().to_owned(),
+                name: entry.name(),
+                comment: entry.comment().unwrap_or_default(),
+                icon: entry.string("Icon").filter(|i| !i.is_empty()),
+            })
+            .collect();
+        list.sort_by_key(|a| a.name.to_lowercase());
+        list
+    }
+
     fn apply_settings_or_confirm_message(&mut self, message: Message) -> bool {
         match message {
             Message::SetGraphRange(range) => {
@@ -1058,7 +1166,7 @@ impl LocusApp {
                     return false;
                 }
                 self.settings.graph_range = range;
-                self.settings.save();
+                self.save_settings();
                 true
             }
             Message::OpenPreferences => {
@@ -1080,7 +1188,7 @@ impl LocusApp {
                     return false;
                 }
                 self.settings.resources_interval = secs;
-                self.settings.save();
+                self.save_settings();
                 true
             }
             Message::SetProcessesInterval(secs) => {
@@ -1088,7 +1196,7 @@ impl LocusApp {
                     return false;
                 }
                 self.settings.processes_interval = secs;
-                self.settings.save();
+                self.save_settings();
                 true
             }
             Message::SetBinaryUnits(binary) => {
@@ -1097,7 +1205,7 @@ impl LocusApp {
                 }
                 self.settings.binary_units = binary;
                 format::set_binary(binary);
-                self.settings.save();
+                self.save_settings();
                 true
             }
             Message::SetShowAllProcesses(all) => {
@@ -1105,7 +1213,7 @@ impl LocusApp {
                     return false;
                 }
                 self.settings.show_all_processes = all;
-                self.settings.save();
+                self.save_settings();
                 self.rebuild_process_rows();
                 true
             }
@@ -1119,13 +1227,17 @@ impl LocusApp {
                         self.trigger_sample();
                     }
                     ConfirmAction::RemoveStartup(entry) => {
-                        self.sender
-                            .spawn_blocking(move || {
-                                Message::StartupChanged(
-                                    autostart::remove(&entry).map_err(|e| e.to_string()),
-                                )
-                            })
-                            .detach();
+                        if self.is_demo() {
+                            self.startup_entries.retain(|e| e.id != entry.id);
+                        } else {
+                            self.sender
+                                .spawn_blocking(move || {
+                                    Message::StartupChanged(
+                                        autostart::remove(&entry).map_err(|e| e.to_string()),
+                                    )
+                                })
+                                .detach();
+                        }
                     }
                 }
                 true
@@ -1674,5 +1786,41 @@ mod tests {
         })));
         assert!(driver.with(|app| app.process_rows.is_empty()));
         assert!(driver.shows("No Running Apps"));
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn demo_app_renders_all_five_screenshot_views_with_synthetic_data() {
+        let mut driver = AppDriver::with_size(960.0, 640.0, |sender| {
+            LocusApp::new_demo(sender, crate::demo::settings())
+        });
+
+        assert!(driver.shows("Browser"));
+        assert!(driver.shows("Photos"));
+        assert!(driver.shows("Demo CPU"));
+        assert!(driver.shows("NVMe SSD 1 TB"));
+        assert!(driver.shows("Integrated Graphics"));
+
+        driver.send(Message::SelectPage(PageId::Cpu));
+        assert!(driver.shows("Core 0"));
+        assert!(driver.shows("Core 7"));
+        assert!(!driver.shows("Core 8"));
+
+        driver.send(Message::SelectPage(PageId::Memory));
+        assert!(driver.shows("3.9\u{a0}GiB of 16.0\u{a0}GiB"));
+        assert!(driver.shows("0 bytes of 7.8\u{a0}GiB"));
+        assert!(driver.shows("0.2%"));
+
+        driver.send(Message::SelectPage(PageId::Gpu(Arc::from("0000:00:02.0"))));
+        assert!(driver.shows("Integrated Graphics"));
+        assert!(driver.shows("1.8\u{a0}GiB of 8.0\u{a0}GiB"));
+        assert!(driver.shows("0000:00:02.0"));
+        assert!(driver.shows("820 RPM"));
+
+        driver.send(Message::SelectPage(PageId::Startup));
+        assert!(driver.shows("Backup Monitor"));
+        assert!(driver.shows("Chat"));
+        assert!(driver.shows("File Sync"));
+        assert!(driver.shows("Weather Sync"));
     }
 }

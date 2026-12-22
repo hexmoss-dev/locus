@@ -24,6 +24,21 @@ pub struct Entry {
     path: PathBuf,
 }
 
+#[cfg(feature = "demo")]
+impl Entry {
+    pub fn demo(id: &str, name: &str, icon: &str, enabled: bool) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            icon: Some(icon.to_owned()),
+            enabled,
+            in_user_folder: true,
+            in_system_folder: false,
+            path: PathBuf::new(),
+        }
+    }
+}
+
 fn user_config_dir() -> Option<PathBuf> {
     env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
