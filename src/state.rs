@@ -52,6 +52,38 @@ impl PageId {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SeriesWindow<'a> {
+    first: &'a [f64],
+    second: &'a [f64],
+}
+
+impl<'a> SeriesWindow<'a> {
+    #[cfg(test)]
+    pub fn from_slice(slice: &'a [f64]) -> Self {
+        Self {
+            first: slice,
+            second: &[],
+        }
+    }
+
+    pub fn len(self) -> usize {
+        self.first.len() + self.second.len()
+    }
+
+    pub fn get(self, index: usize) -> Option<f64> {
+        if index < self.first.len() {
+            Some(self.first[index])
+        } else {
+            self.second.get(index - self.first.len()).copied()
+        }
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = f64> + 'a {
+        self.first.iter().chain(self.second.iter()).copied()
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Series {
     points: VecDeque<f64>,
@@ -65,10 +97,26 @@ impl Series {
         self.points.push_back(value);
     }
 
-    pub fn window(&self, slots: usize) -> Vec<f64> {
+    pub fn recent(&self, slots: usize) -> SeriesWindow<'_> {
         let take = slots.min(self.points.len());
         let skip = self.points.len().saturating_sub(take);
-        self.points.iter().skip(skip).copied().collect()
+        let (front, back) = self.points.as_slices();
+        if skip < front.len() {
+            SeriesWindow {
+                first: &front[skip..],
+                second: back,
+            }
+        } else {
+            SeriesWindow {
+                first: &back[skip - front.len()..],
+                second: &[],
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn window(&self, slots: usize) -> Vec<f64> {
+        self.recent(slots).iter().collect()
     }
 }
 
@@ -644,6 +692,25 @@ mod tests {
         );
         let pids: Vec<Option<u32>> = rows.iter().map(|r| r.pid).collect();
         assert_eq!(pids, vec![Some(100), Some(200), Some(300)]);
+    }
+
+    #[test]
+    fn series_recent_matches_window_across_ring_wraparound() {
+        let mut series = Series::default();
+        for i in 0..(MAX_HISTORY + 75) {
+            series.push(i as f64);
+        }
+        for slots in [1, 10, 60, 180, MAX_HISTORY, MAX_HISTORY + 50] {
+            let recent = series.recent(slots);
+            let collected: Vec<f64> = recent.iter().collect();
+            let expected: Vec<f64> = series.window(slots);
+            assert_eq!(collected, expected);
+            assert_eq!(recent.len(), expected.len());
+            for (idx, &val) in expected.iter().enumerate() {
+                assert_eq!(recent.get(idx), Some(val));
+            }
+            assert_eq!(recent.get(expected.len()), None);
+        }
     }
 
     fn tree_sample(

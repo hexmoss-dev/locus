@@ -124,7 +124,13 @@ pub fn uptime(seconds: u64) -> String {
 }
 
 pub fn number(value: f64, decimals: usize) -> String {
-    format!("{value:.decimals$}").replace('.', decimal_point())
+    let formatted = format!("{value:.decimals$}");
+    let point = decimal_point();
+    if point == "." {
+        formatted
+    } else {
+        formatted.replace('.', point)
+    }
 }
 
 #[cfg(test)]

@@ -20,7 +20,9 @@ use meridian_toolkit::{
     Answer, App, Body, Context, MenuItem, Sender, ShortcutSection, Subscription, Task, Timer, View,
     alert,
 };
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -52,9 +54,10 @@ pub struct LocusApp {
     preferences_open: bool,
 
     // System readings & history
-    system: System,
+    system: Rc<System>,
     processes: Vec<ProcessSample>,
-    history: History,
+    history: Rc<RefCell<History>>,
+    sample_gen: u64,
     sampling_busy: bool,
     baseline_timer: Option<Timer>,
     sample_task: Option<Task>,
@@ -147,8 +150,9 @@ impl LocusApp {
             crate::demo::uid(),
             false,
         );
-        app.history = history;
-        app.system = snapshot.system;
+        app.history = Rc::new(RefCell::new(history));
+        app.system = Rc::new(snapshot.system);
+        app.sample_gen = 1;
         app.processes = snapshot.processes.unwrap_or_default();
         app.startup_entries = startup.entries;
         app.startup_times = startup.start_times;
@@ -179,9 +183,10 @@ impl LocusApp {
             details_open: false,
             details_tab: DetailsTab::Overview,
             preferences_open: false,
-            system: System::default(),
+            system: Rc::new(System::default()),
             processes: Vec::new(),
-            history: History::default(),
+            history: Rc::new(RefCell::new(History::default())),
+            sample_gen: 0,
             sampling_busy: false,
             baseline_timer: None,
             sample_task: None,
@@ -553,8 +558,9 @@ impl LocusApp {
     fn handle_snapshot(&mut self, snapshot: Snapshot) {
         self.sampling_busy = false;
         let unmeasured = snapshot.unmeasured;
-        self.history.record(&snapshot);
-        self.system = snapshot.system;
+        self.history.borrow_mut().record(&snapshot);
+        self.system = Rc::new(snapshot.system);
+        self.sample_gen = self.sample_gen.wrapping_add(1);
         if let Some(procs) = snapshot.processes {
             self.processes = procs;
             self.refresh_process_rows_for_snapshot();
@@ -564,6 +570,7 @@ impl LocusApp {
                     .unwrap_or_else(|| row.pids.first().map_or(0, |(p, _)| *p));
                 let mem_pct = format::share(row.memory, self.system.memory.total);
                 self.history
+                    .borrow_mut()
                     .record_selected_process(pid_key, row.cpu, mem_pct);
             }
         }
@@ -1337,15 +1344,19 @@ impl App for LocusApp {
         let interval_secs = self.settings.resources_interval;
         let palette = Palette::for_style(cx.style());
         let narrow = cx.narrow();
-        let side = sidebar::view(
-            &self.system,
-            &self.history,
-            &self.active_page,
-            self.settings.graph_range,
+        let side = sidebar::view(sidebar::SidebarProps {
+            open: cx.sidebar_open(),
+            sample_gen: self.sample_gen,
+            system: &self.system,
+            history: &self.history,
+            active: &self.active_page,
+            range: self.settings.graph_range,
             interval_secs,
-            self.systemd_available,
-            &palette,
-        );
+            systemd_available: self.systemd_available,
+            binary_units: self.settings.binary_units,
+            scheme: cx.style().scheme,
+            density: cx.style().density,
+        });
 
         let win_w = cx
             .size()
@@ -1362,9 +1373,10 @@ impl App for LocusApp {
         };
         let content_width = (win_w - docked_side - docked_info).max(320.0);
 
+        let history = self.history.borrow();
         let perf_ctx = performance::PerformanceContext {
             system: &self.system,
-            history: &self.history,
+            history: &history,
             range: self.settings.graph_range,
             interval_secs,
             narrow,
@@ -1432,7 +1444,7 @@ impl App for LocusApp {
             service_scope: self.service_scope,
             service_details: svc_det,
             service_log: &self.service_log_snippet,
-            history: &self.history,
+            history: &history,
             range: self.settings.graph_range,
             interval_secs,
             palette: &palette,
@@ -1545,7 +1557,7 @@ mod tests {
         driver.run_until("baseline sample", |d| {
             d.with(|app| {
                 !app.inner.processes.is_empty()
-                    && !app.inner.history.cpu.window(1).is_empty()
+                    && !app.inner.history.borrow().cpu.window(1).is_empty()
                     && !app.inner.sampling_busy
             })
         });
@@ -1939,6 +1951,44 @@ mod tests {
         });
         let status = child.wait().unwrap();
         assert_eq!(status.signal(), Some(libc::SIGKILL));
+    }
+
+    #[test]
+    fn chart_guides_draw_as_horizontal_quads_and_sidebar_skips_when_closed() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings::default(),
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        driver.run_until("baseline sample", |d| {
+            d.with(|app| !app.processes.is_empty() && !app.sampling_busy)
+        });
+        driver.send(Message::SelectPage(PageId::Cpu));
+
+        let g0 = driver
+            .drawn_background_of_key(("chart-guide", 0_usize))
+            .expect("25% chart guide draws as quad");
+        let g1 = driver
+            .drawn_background_of_key(("chart-guide", 1_usize))
+            .expect("50% chart guide draws as quad");
+        let g2 = driver
+            .drawn_background_of_key(("chart-guide", 2_usize))
+            .expect("75% chart guide draws as quad");
+        assert!((g0.rect.height - 1.0).abs() < 0.01);
+        assert!(g0.rect.width > 100.0);
+        assert!(g0.rect.y < g1.rect.y && g1.rect.y < g2.rect.y);
+
+        // On narrow windows where the sidebar starts closed, sidebar device labels are not built.
+        let narrow_driver = AppDriver::with_size(360.0, 640.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings::default(),
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        assert!(!narrow_driver.shows("Performance"));
     }
 
     #[cfg(feature = "demo")]
