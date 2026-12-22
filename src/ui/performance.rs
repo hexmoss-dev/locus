@@ -31,7 +31,7 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
     let narrow = ctx.narrow;
     let palette = ctx.palette;
     let slots = history.slots(range, interval_secs);
-    let points = history.cpu.window(slots);
+    let points = history.cpu.recent(slots);
     let subtitle = system
         .cpu_model
         .as_deref()
@@ -40,7 +40,7 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
 
     let main_chart = graph::chart(
         &[GraphSeries {
-            values: &points,
+            values: points,
             color: palette.cpu,
             fill: true,
         }],
@@ -70,12 +70,12 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
                 let pts = history
                     .cores
                     .get(idx)
-                    .map(|s| s.window(slots))
+                    .map(|s| s.recent(slots))
                     .unwrap_or_default();
                 graph::mini_chart(
                     format!("{} {}", tr!("perf-core"), idx),
                     format::percent(usage, 0),
-                    &pts,
+                    pts,
                     100.0,
                     slots,
                     54.0,
@@ -174,12 +174,12 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
     let palette = ctx.palette;
     let mem = &system.memory;
     let slots = history.slots(range, interval_secs);
-    let ram_pts = history.memory.window(slots);
-    let swap_pts = history.swap.window(slots);
+    let ram_pts = history.memory.recent(slots);
+    let swap_pts = history.swap.recent(slots);
     let ram_pct = format::share(mem.used, mem.total);
 
     let mut series = vec![GraphSeries {
-        values: &ram_pts,
+        values: ram_pts,
         color: palette.memory,
         fill: true,
     }];
@@ -190,7 +190,7 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
     if mem.swap_total > 0 {
         let swap_pct = format::share(mem.swap_used, mem.swap_total);
         series.push(GraphSeries {
-            values: &swap_pts,
+            values: swap_pts,
             color: palette.swap,
             fill: false,
         });
@@ -318,24 +318,24 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
     let read_pts = history
         .disk_read
         .get(&disk.name)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
     let write_pts = history
         .disk_write
         .get(&disk.name)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
-    let ceiling = graph::rate_ceiling(&[&read_pts, &write_pts], 1_048_576.0);
+    let ceiling = graph::rate_ceiling(&[read_pts, write_pts], 1_048_576.0);
 
     let main_chart = graph::chart(
         &[
             GraphSeries {
-                values: &read_pts,
+                values: read_pts,
                 color: palette.disk_read,
                 fill: true,
             },
             GraphSeries {
-                values: &write_pts,
+                values: write_pts,
                 color: palette.disk_write,
                 fill: false,
             },
@@ -457,24 +457,24 @@ fn network_page_view(ctx: &PerformanceContext<'_>, link: &Link) -> Page<Message>
     let down_pts = history
         .net_down
         .get(&link.name)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
     let up_pts = history
         .net_up
         .get(&link.name)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
-    let ceiling = graph::rate_ceiling(&[&down_pts, &up_pts], 131_072.0);
+    let ceiling = graph::rate_ceiling(&[down_pts, up_pts], 131_072.0);
 
     let main_chart = graph::chart(
         &[
             GraphSeries {
-                values: &down_pts,
+                values: down_pts,
                 color: palette.net_down,
                 fill: true,
             },
             GraphSeries {
-                values: &up_pts,
+                values: up_pts,
                 color: palette.net_up,
                 fill: false,
             },
@@ -580,16 +580,16 @@ fn gpu_page_view(
     let usage_pts = history
         .gpu_usage
         .get(&gpu.slot)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
     let vram_pts = history
         .gpu_vram
         .get(&gpu.slot)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
 
     let mut series = vec![GraphSeries {
-        values: &usage_pts,
+        values: usage_pts,
         color: palette.gpu,
         fill: true,
     }];
@@ -604,7 +604,7 @@ fn gpu_page_view(
     )];
     if let Some((used, total)) = gpu.memory {
         series.push(GraphSeries {
-            values: &vram_pts,
+            values: vram_pts,
             color: palette.gpu_vram,
             fill: false,
         });

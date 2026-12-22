@@ -151,20 +151,20 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
         .history
         .process_cpu
         .get(&pid_key)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
     let mem_pts = props
         .history
         .process_mem
         .get(&pid_key)
-        .map(|s| s.window(slots))
+        .map(|s| s.recent(slots))
         .unwrap_or_default();
 
     let graphs = wrap_box([
         graph::mini_chart(
             tr!("device-cpu"),
             format::percent(proc.cpu, 1),
-            &cpu_pts,
+            cpu_pts,
             100.0,
             slots,
             56.0,
@@ -173,7 +173,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
         graph::mini_chart(
             tr!("device-memory"),
             format::size(proc.memory),
-            &mem_pts,
+            mem_pts,
             100.0,
             slots,
             56.0,
