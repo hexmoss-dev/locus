@@ -95,6 +95,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.4.0" date="2026-12-22">
+      <description>
+        <p>The Apps tab filters to running desktop applications, the process tree expands its hierarchy by default, toolbar toggles show active state with flat row removal buttons, the application icon uses sculpted satin styling, and the Russian catalog translates the process nice detail label on meridian-toolkit 0.7.0.</p>
+        <p xml:lang="uk">Вкладка «Програми» фільтрує запущені стільничні програми, дерево процесів розгортає ієрархію типово, перемикачі панелі інструментів показують активний стан із пласкими кнопками видалення рядків, піктограма програми має скульптурне сатинове оформлення, а російський переклад додає мітку пріоритету процесу на базі meridian-toolkit 0.7.0.</p>
+        <p xml:lang="ru">Вкладка «Приложения» фильтрует запущенные настольные приложения, дерево процессов раскрывает иерархию по умолчанию, переключатели панели инструментов показывают активное состояние с плоскими кнопками удаления строк, значок приложения выполнен в рельефном сатиновом стиле, а в русском каталоге переведена метка приоритета процесса на базе meridian-toolkit 0.7.0.</p>
+      </description>
+    </release>
     <release version="0.3.6" date="2026-12-18">
       <description>
         <p>Narrow windows float view switchers in the bottom bar, and active search buttons on Processes and Services show soft accent styling and toggled accessibility state on meridian-toolkit 0.6.1.</p>
