@@ -329,8 +329,8 @@ mod tests {
     #[test]
     fn unit_names_escape_dashes() {
         assert_eq!(
-            unit_of("io.github.meridian_de.locus-helper"),
-            "app-io.github.meridian_de.locus\\x2dhelper@autostart.service"
+            unit_of("org.hexmoss.Locus-helper"),
+            "app-org.hexmoss.Locus\\x2dhelper@autostart.service"
         );
     }
 }

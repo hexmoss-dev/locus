@@ -9,7 +9,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-app_id := "io.github.meridian_de.locus"
+app_id := "org.hexmoss.Locus"
 crate := "locus"
 prefix := env("PREFIX", "/usr/local")
 destdir := env("DESTDIR", "")
