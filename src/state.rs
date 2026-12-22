@@ -219,10 +219,10 @@ pub struct ProcessRow {
     pub key: ProcessRowKey,
     pub depth: usize,
     pub expanded: Option<bool>,
-    pub name: String,
-    pub subtitle: String,
+    pub name: Arc<str>,
+    pub subtitle: Arc<str>,
     pub icon: Option<Arc<str>>,
-    pub user: String,
+    pub user: Arc<str>,
     pub pid: Option<u32>,
     pub pids: Vec<(u32, u64)>,
     pub cpu: f64,
@@ -230,7 +230,7 @@ pub struct ProcessRow {
     pub disk: Option<u64>,
     pub gpu: Option<f64>,
     pub stopped: bool,
-    pub command: String,
+    pub command: Arc<str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,6 +425,33 @@ pub enum Message {
     ConfirmCancel,
 }
 
+/// Case-insensitive lexicographical comparison without heap allocations.
+pub fn cmp_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
+    if a.is_ascii() && b.is_ascii() {
+        return a
+            .bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()));
+    }
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(b.chars().flat_map(char::to_lowercase))
+}
+
+/// Case-insensitive substring check against an already-lowercased `needle_lower`.
+pub fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        return haystack
+            .as_bytes()
+            .windows(needle_lower.len())
+            .any(|window| window.eq_ignore_ascii_case(needle_lower.as_bytes()));
+    }
+    haystack.to_lowercase().contains(needle_lower)
+}
+
 /// Builds the flattened display rows for the Processes table according to arrangement,
 /// search query, user filter, per-mode toggle set, and active sort column.
 ///
@@ -440,6 +467,7 @@ pub fn build_process_rows(
     sort: ProcessSort,
 ) -> Vec<ProcessRow> {
     let needle = query.trim().to_lowercase();
+    let needle_is_digits = !needle.is_empty() && needle.bytes().all(|b| b.is_ascii_digit());
     let visible: Vec<&ProcessSample> = processes
         .iter()
         .filter(|p| show_all_users || p.uid == my_uid)
@@ -448,13 +476,13 @@ pub fn build_process_rows(
             if needle.is_empty() {
                 return true;
             }
-            p.name.to_lowercase().contains(&needle)
-                || p.command.to_lowercase().contains(&needle)
-                || p.user.to_lowercase().contains(&needle)
-                || p.pid.to_string().contains(&needle)
+            contains_ignore_case(&p.name, &needle)
+                || contains_ignore_case(&p.command, &needle)
+                || contains_ignore_case(&p.user, &needle)
+                || (needle_is_digits && p.pid.to_string().contains(&needle))
                 || p.app
                     .as_ref()
-                    .is_some_and(|app| app.name.to_lowercase().contains(&needle))
+                    .is_some_and(|app| contains_ignore_case(&app.name, &needle))
         })
         .collect();
 
@@ -477,10 +505,10 @@ fn sample_to_row(sample: &ProcessSample, depth: usize, expanded: Option<bool>) -
         key: ProcessRowKey::Pid(sample.pid),
         depth,
         expanded,
-        name: sample.name.to_string(),
-        subtitle: sample.user.to_string(),
+        name: Arc::clone(&sample.name),
+        subtitle: Arc::clone(&sample.user),
         icon: sample.app.as_ref().and_then(|app| app.icon.clone()),
-        user: sample.user.to_string(),
+        user: Arc::clone(&sample.user),
         pid: Some(sample.pid),
         pids: vec![(sample.pid, sample.start_time)],
         cpu: sample.cpu,
@@ -488,7 +516,7 @@ fn sample_to_row(sample: &ProcessSample, depth: usize, expanded: Option<bool>) -
         disk: sample.disk,
         gpu: sample.gpu,
         stopped: sample.stopped,
-        command: sample.command.to_string(),
+        command: Arc::clone(&sample.command),
     }
 }
 
@@ -521,14 +549,14 @@ fn build_apps_rows(
             key,
             depth: 0,
             expanded: has_children.then_some(is_open),
-            name: app.name.to_string(),
+            name: Arc::clone(&app.name),
             subtitle: if has_children {
-                tr!("process-count", count = members.len())
+                Arc::from(tr!("process-count", count = members.len()))
             } else {
-                members[0].user.to_string()
+                Arc::clone(&members[0].user)
             },
             icon: app.icon.clone(),
-            user: members[0].user.to_string(),
+            user: Arc::clone(&members[0].user),
             pid: (members.len() == 1).then_some(members[0].pid),
             pids,
             cpu,
@@ -536,7 +564,7 @@ fn build_apps_rows(
             disk,
             gpu,
             stopped,
-            command: members[0].command.to_string(),
+            command: Arc::clone(&members[0].command),
         };
         let mut children = if is_open {
             members.iter().map(|p| sample_to_row(p, 1, None)).collect()
@@ -566,13 +594,9 @@ struct TreeWalk<'a> {
 
 impl<'a> TreeWalk<'a> {
     fn visit_sorted(&mut self, samples: &[&'a ProcessSample], depth: usize) {
-        let mut pairs: Vec<(&'a ProcessSample, ProcessRow)> = samples
-            .iter()
-            .copied()
-            .map(|sample| (sample, sample_to_row(sample, depth, None)))
-            .collect();
-        pairs.sort_by(|(_, a), (_, b)| compare_rows(a, b, self.sort));
-        for (sample, _) in pairs {
+        let mut sorted: Vec<&'a ProcessSample> = samples.to_vec();
+        sorted.sort_by(|a, b| compare_samples(a, b, self.sort));
+        for sample in sorted {
             self.visit(sample, depth);
         }
     }
@@ -650,9 +674,46 @@ fn sort_rows(rows: &mut [ProcessRow], sort: ProcessSort) {
     rows.sort_by(|a, b| compare_rows(a, b, sort));
 }
 
-fn compare_rows(a: &ProcessRow, b: &ProcessRow, sort: ProcessSort) -> std::cmp::Ordering {
+struct ProcessSortFields<'a> {
+    name: &'a str,
+    cpu: f64,
+    memory: u64,
+    disk: Option<u64>,
+    gpu: Option<f64>,
+    pid: Option<u32>,
+}
+
+impl<'a> ProcessSortFields<'a> {
+    fn from_row(row: &'a ProcessRow) -> Self {
+        Self {
+            name: &row.name,
+            cpu: row.cpu,
+            memory: row.memory,
+            disk: row.disk,
+            gpu: row.gpu,
+            pid: row.pid,
+        }
+    }
+
+    fn from_sample(sample: &'a ProcessSample) -> Self {
+        Self {
+            name: &sample.name,
+            cpu: sample.cpu,
+            memory: sample.memory,
+            disk: sample.disk,
+            gpu: sample.gpu,
+            pid: Some(sample.pid),
+        }
+    }
+}
+
+fn compare_process_fields(
+    a: ProcessSortFields<'_>,
+    b: ProcessSortFields<'_>,
+    sort: ProcessSort,
+) -> std::cmp::Ordering {
     let ord = match sort.column {
-        ProcessSortColumn::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        ProcessSortColumn::Name => cmp_ignore_case(a.name, b.name),
         ProcessSortColumn::Cpu => a.cpu.total_cmp(&b.cpu),
         ProcessSortColumn::Memory => a.memory.cmp(&b.memory),
         ProcessSortColumn::Disk => a.disk.unwrap_or(0).cmp(&b.disk.unwrap_or(0)),
@@ -660,8 +721,24 @@ fn compare_rows(a: &ProcessRow, b: &ProcessRow, sort: ProcessSort) -> std::cmp::
         ProcessSortColumn::Pid => a.pid.unwrap_or(0).cmp(&b.pid.unwrap_or(0)),
     };
     let ord = if sort.ascending { ord } else { ord.reverse() };
-    ord.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    ord.then_with(|| cmp_ignore_case(a.name, b.name))
         .then_with(|| a.pid.cmp(&b.pid))
+}
+
+fn compare_rows(a: &ProcessRow, b: &ProcessRow, sort: ProcessSort) -> std::cmp::Ordering {
+    compare_process_fields(
+        ProcessSortFields::from_row(a),
+        ProcessSortFields::from_row(b),
+        sort,
+    )
+}
+
+fn compare_samples(a: &ProcessSample, b: &ProcessSample, sort: ProcessSort) -> std::cmp::Ordering {
+    compare_process_fields(
+        ProcessSortFields::from_sample(a),
+        ProcessSortFields::from_sample(b),
+        sort,
+    )
 }
 
 #[cfg(test)]
@@ -707,6 +784,49 @@ mod tests {
         );
         let pids: Vec<Option<u32>> = rows.iter().map(|r| r.pid).collect();
         assert_eq!(pids, vec![Some(100), Some(200), Some(300)]);
+    }
+
+    #[test]
+    fn case_insensitive_helpers_match_lowercase_for_ascii_and_unicode() {
+        for (a, b) in [
+            ("Alpha", "alpha"),
+            ("beta", "ALPHA"),
+            ("systemd-journald", "Systemd-Logind"),
+            ("Firefox", "firefox"),
+            ("Просмотр", "просмотр"),
+            ("Über", "über"),
+            ("Ядро", "архив"),
+        ] {
+            assert_eq!(
+                cmp_ignore_case(a, b),
+                a.to_lowercase().cmp(&b.to_lowercase()),
+                "mismatch for ({a:?}, {b:?})"
+            );
+        }
+        assert!(contains_ignore_case("Systemd-Journald", "journal"));
+        assert!(!contains_ignore_case("Systemd-Journald", "nginx"));
+        assert!(contains_ignore_case("Просмотр файлов", "файлов"));
+    }
+
+    #[test]
+    fn compare_samples_matches_compare_rows_across_all_columns() {
+        let a = sample(10, "Beta", 2.0, 200);
+        let b = sample(20, "alpha", 2.0, 200);
+        let ra = sample_to_row(&a, 0, None);
+        let rb = sample_to_row(&b, 0, None);
+        for column in [
+            ProcessSortColumn::Name,
+            ProcessSortColumn::Cpu,
+            ProcessSortColumn::Memory,
+            ProcessSortColumn::Disk,
+            ProcessSortColumn::Gpu,
+            ProcessSortColumn::Pid,
+        ] {
+            for ascending in [false, true] {
+                let sort = ProcessSort { column, ascending };
+                assert_eq!(compare_samples(&a, &b, sort), compare_rows(&ra, &rb, sort));
+            }
+        }
     }
 
     #[test]
@@ -785,7 +905,7 @@ mod tests {
             &HashSet::new(),
             sort,
         );
-        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_ref()).collect();
         assert_eq!(names, vec!["Browser", "Editor"]);
         assert_eq!(rows[0].expanded, Some(false));
         assert_eq!(rows[0].cpu, 6.0);
@@ -815,7 +935,7 @@ mod tests {
         );
         let expanded_names: Vec<(&str, usize)> = expanded_rows
             .iter()
-            .map(|r| (r.name.as_str(), r.depth))
+            .map(|r| (r.name.as_ref(), r.depth))
             .collect();
         assert_eq!(
             expanded_names,
@@ -852,7 +972,7 @@ mod tests {
         );
         let shape: Vec<(&str, usize, Option<bool>)> = rows
             .iter()
-            .map(|r| (r.name.as_str(), r.depth, r.expanded))
+            .map(|r| (r.name.as_ref(), r.depth, r.expanded))
             .collect();
         assert_eq!(
             shape,
@@ -876,7 +996,7 @@ mod tests {
         );
         let collapsed_shape: Vec<(&str, usize, Option<bool>)> = collapsed_rows
             .iter()
-            .map(|r| (r.name.as_str(), r.depth, r.expanded))
+            .map(|r| (r.name.as_ref(), r.depth, r.expanded))
             .collect();
         assert_eq!(
             collapsed_shape,

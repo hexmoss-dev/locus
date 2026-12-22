@@ -71,13 +71,14 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
     );
 
     let pids = proc.pids.clone();
+    let proc_name = proc.name.to_string();
     let mut actions: Vec<View<Message>> = Vec::new();
     if proc.stopped {
         actions.push(
             button(tr!("action-continue"))
                 .on_press(Message::SendSignalImmediate {
                     pids: pids.clone(),
-                    name: proc.name.clone(),
+                    name: proc_name.clone(),
                     signal: libc::SIGCONT,
                 })
                 .into(),
@@ -87,7 +88,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
             button(tr!("action-stop"))
                 .on_press(Message::SendSignalImmediate {
                     pids: pids.clone(),
-                    name: proc.name.clone(),
+                    name: proc_name.clone(),
                     signal: libc::SIGSTOP,
                 })
                 .into(),
@@ -98,7 +99,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
             .destructive()
             .on_press(Message::AskSignalProcess {
                 pids: pids.clone(),
-                name: proc.name.clone(),
+                name: proc_name.clone(),
                 signal: libc::SIGTERM,
             })
             .into(),
@@ -108,18 +109,18 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
             .destructive()
             .on_press(Message::AskSignalProcess {
                 pids: pids.clone(),
-                name: proc.name.clone(),
+                name: proc_name.clone(),
                 signal: libc::SIGKILL,
             })
             .into(),
     );
 
     let header = column![
-        label(proc.name.clone())
+        label(proc_name)
             .font(Font::TITLE)
             .ellipsize()
             .align(Align::Start, Align::Center),
-        label(proc.subtitle.clone())
+        label(proc.subtitle.to_string())
             .font(Font::SMALL)
             .opacity(DIM)
             .ellipsize()
@@ -193,7 +194,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
             false,
         ));
     }
-    info_rows.push(kv_row(tr!("scope-user"), proc.user.clone(), true));
+    info_rows.push(kv_row(tr!("scope-user"), proc.user.to_string(), true));
 
     let overview_details = props.process_details.filter(|det| det.overview_loaded);
     if let Some(det) = overview_details {
@@ -215,7 +216,7 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
 
     if !proc.command.is_empty() {
         let cmd_card = column![
-            label(proc.command.clone())
+            label(proc.command.to_string())
                 .font(Font::MONOSPACE.size(12.0))
                 .wrap()
                 .selectable()

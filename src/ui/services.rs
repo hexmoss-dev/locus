@@ -2,7 +2,10 @@
 //! status filter dropdown, failed-services banner, search bar, and context menus.
 
 use crate::format;
-use crate::state::{Message, ServiceFilter, ServiceRow, ServiceSort, ServiceSortColumn};
+use crate::state::{
+    Message, ServiceFilter, ServiceRow, ServiceSort, ServiceSortColumn, cmp_ignore_case,
+    contains_ignore_case,
+};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope};
 use crate::tr;
 use meridian_toolkit::{
@@ -14,7 +17,7 @@ use std::rc::Rc;
 
 pub struct ServicesProps<'a> {
     pub all_rows: &'a [ServiceRow],
-    pub visible_rows: &'a [ServiceRow],
+    pub visible_rows: &'a Rc<[ServiceRow]>,
     pub scope: ServiceScope,
     pub filter: ServiceFilter,
     pub search_open: bool,
@@ -32,7 +35,7 @@ pub fn filter_and_sort(
     filter: ServiceFilter,
     query: &str,
     sort: ServiceSort,
-) -> Vec<ServiceRow> {
+) -> Rc<[ServiceRow]> {
     let needle = query.trim().to_lowercase();
     let mut out: Vec<ServiceRow> = rows
         .iter()
@@ -44,21 +47,17 @@ pub fn filter_and_sort(
         })
         .filter(|row| {
             needle.is_empty()
-                || row.state.name.to_lowercase().contains(&needle)
-                || row.state.description.to_lowercase().contains(&needle)
-                || row.state.active.to_lowercase().contains(&needle)
-                || row.state.file_state.to_lowercase().contains(&needle)
+                || contains_ignore_case(&row.state.name, &needle)
+                || contains_ignore_case(&row.state.description, &needle)
+                || contains_ignore_case(&row.state.active, &needle)
+                || contains_ignore_case(&row.state.file_state, &needle)
         })
         .cloned()
         .collect();
 
     out.sort_by(|a, b| {
         let ord = match sort.column {
-            ServiceSortColumn::Name => a
-                .state
-                .name
-                .to_lowercase()
-                .cmp(&b.state.name.to_lowercase()),
+            ServiceSortColumn::Name => cmp_ignore_case(&a.state.name, &b.state.name),
             ServiceSortColumn::State => a
                 .state
                 .active
@@ -70,7 +69,7 @@ pub fn filter_and_sort(
         let ord = if sort.ascending { ord } else { ord.reverse() };
         ord.then_with(|| a.state.name.cmp(&b.state.name))
     });
-    out
+    Rc::from(out)
 }
 
 pub fn page(props: ServicesProps<'_>) -> Page<Message> {
@@ -210,7 +209,7 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
         );
     }
 
-    let rows: Rc<[ServiceRow]> = Rc::from(props.visible_rows.to_vec());
+    let rows = Rc::clone(props.visible_rows);
     let selected_idx = props
         .selected
         .and_then(|name| rows.iter().position(|r| r.state.name == name));
@@ -303,12 +302,19 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
     .on_press(|idx, _| Message::ServiceRowPressed(idx))
     .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
     .each_row(move |idx, row_view| {
-        let Some(item) = rows_menu.get(idx).cloned() else {
+        let Some(item) = rows_menu.get(idx) else {
             return row_view;
         };
         let unit_name = item.state.name.clone();
+        let menu_rows = Rc::clone(&rows_menu);
         row_view
-            .context_menu(move || service_context_menu(scope, &item))
+            .context_menu(move || {
+                menu_rows
+                    .get(idx)
+                    .map_or_else(meridian_toolkit::empty, |row| {
+                        service_context_menu(scope, row)
+                    })
+            })
             .accessible_name(unit_name)
     })
     .expand()
