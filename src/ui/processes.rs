@@ -20,7 +20,7 @@ use std::rc::Rc;
 const MAX_TREE_DEPTH: usize = 8;
 
 pub struct ProcessesProps<'a> {
-    pub rows: &'a [ProcessRow],
+    pub rows: &'a Rc<[ProcessRow]>,
     pub has_processes: bool,
     pub system: &'a System,
     pub arrangement: ProcessArrangement,
@@ -208,7 +208,7 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
         })
         .collect();
 
-    let rows: Rc<[ProcessRow]> = Rc::from(props.rows.to_vec());
+    let rows = Rc::clone(props.rows);
     let selected_index = props
         .selected
         .and_then(|key| rows.iter().position(|r| &r.key == key));
@@ -292,12 +292,17 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
     .on_press(|idx, _| Message::ProcessRowPressed(idx))
     .on_step(selected_index, |idx, _| Message::ProcessRowStepped(idx))
     .each_row(move |idx, row_view| {
-        let Some(item) = rows_for_menu.get(idx).cloned() else {
+        let Some(item) = rows_for_menu.get(idx) else {
             return row_view;
         };
-        let name = item.name.clone();
+        let name = item.name.to_string();
+        let menu_rows = Rc::clone(&rows_for_menu);
         row_view
-            .context_menu(move || row_context_menu(&item))
+            .context_menu(move || {
+                menu_rows
+                    .get(idx)
+                    .map_or_else(meridian_toolkit::empty, row_context_menu)
+            })
             .accessible_name(name)
     });
 
@@ -326,14 +331,14 @@ fn name_cell(item: &ProcessRow) -> View<Message> {
     let name_text = if item.stopped {
         format!("{} ({})", item.name, tr!("process-stopped"))
     } else {
-        item.name.clone()
+        item.name.to_string()
     };
     let text = column![
         label(name_text)
             .font(Font::BODY)
             .ellipsize()
             .align(Align::Start, Align::Center),
-        label(item.subtitle.clone())
+        label(item.subtitle.to_string())
             .font(Font::SMALL)
             .opacity(DIM)
             .ellipsize()
@@ -351,7 +356,7 @@ fn name_cell(item: &ProcessRow) -> View<Message> {
 
 fn row_context_menu(item: &ProcessRow) -> View<Message> {
     let pids = item.pids.clone();
-    let name = item.name.clone();
+    let name = item.name.to_string();
 
     let mut primary = vec![MenuItem::new(
         tr!("action-details"),
@@ -387,7 +392,7 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
     if !item.command.is_empty() {
         copy_section.push(MenuItem::new(
             tr!("action-copy-command"),
-            Message::CopyText(item.command.clone(), tr!("toast-command-copied")),
+            Message::CopyText(item.command.to_string(), tr!("toast-command-copied")),
         ));
     }
 

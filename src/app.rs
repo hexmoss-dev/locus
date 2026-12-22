@@ -71,7 +71,7 @@ pub struct LocusApp {
     log_task: Option<Task>,
 
     // Processes page state
-    process_rows: Vec<ProcessRow>,
+    process_rows: Rc<[ProcessRow]>,
     process_sort: ProcessSort,
     process_search_open: bool,
     process_search_query: String,
@@ -89,7 +89,7 @@ pub struct LocusApp {
     service_search_query: String,
     service_sort: ServiceSort,
     service_rows: Vec<ServiceRow>,
-    service_visible: Vec<ServiceRow>,
+    service_visible: Rc<[ServiceRow]>,
     selected_service: Option<String>,
     services_loading: bool,
     services_refreshed_at: Option<Instant>,
@@ -199,7 +199,7 @@ impl LocusApp {
             service_details_task: None,
             startup_task: None,
             log_task: None,
-            process_rows: Vec::new(),
+            process_rows: Rc::from([]),
             process_sort: ProcessSort {
                 column: ProcessSortColumn::Cpu,
                 ascending: false,
@@ -221,7 +221,7 @@ impl LocusApp {
                 ascending: true,
             },
             service_rows: Vec::new(),
-            service_visible: Vec::new(),
+            service_visible: Rc::from([]),
             selected_service: None,
             services_loading: false,
             services_refreshed_at: None,
@@ -314,7 +314,8 @@ impl LocusApp {
             // refreshing only the live numbers in place.
             let by_pid: HashMap<u32, &ProcessSample> =
                 self.processes.iter().map(|p| (p.pid, p)).collect();
-            for row in &mut self.process_rows {
+            let mut updated: Vec<ProcessRow> = self.process_rows.iter().cloned().collect();
+            for row in &mut updated {
                 if let Some(pid) = row.pid {
                     if let Some(sample) = by_pid.get(&pid) {
                         row.cpu = sample.cpu;
@@ -338,6 +339,7 @@ impl LocusApp {
                     }
                 }
             }
+            self.process_rows = Rc::from(updated);
             return;
         }
         self.rebuild_process_rows();
@@ -348,7 +350,7 @@ impl LocusApp {
             ProcessArrangement::Tree => &self.process_tree_collapsed,
             ProcessArrangement::Apps | ProcessArrangement::All => &self.process_expanded,
         };
-        self.process_rows = build_process_rows(
+        self.process_rows = Rc::from(build_process_rows(
             &self.processes,
             self.settings.arrangement,
             self.settings.show_all_processes,
@@ -356,7 +358,7 @@ impl LocusApp {
             &self.process_search_query,
             toggled,
             self.process_sort,
-        );
+        ));
     }
 
     fn refresh_process_details(&mut self) {
@@ -1859,7 +1861,7 @@ mod tests {
         let tree_depths: Vec<(String, usize)> = driver.with(|app| {
             app.process_rows
                 .iter()
-                .map(|r| (r.name.clone(), r.depth))
+                .map(|r| (r.name.to_string(), r.depth))
                 .collect()
         });
         assert_eq!(

@@ -143,14 +143,14 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
 
     // Top CPU processes
     if !processes.is_empty() {
-        let mut sorted: Vec<&ProcessSample> = processes.iter().collect();
-        sorted.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
-        let top: Vec<(&ProcessSample, String)> = sorted
-            .into_iter()
-            .take(5)
-            .filter(|p| p.cpu >= 0.1)
-            .map(|p| (p, format::percent(p.cpu, 1)))
-            .collect();
+        let top: Vec<(&ProcessSample, String)> = top_five(
+            processes,
+            |p| (p.cpu >= 0.1).then_some(p.cpu),
+            f64::total_cmp,
+        )
+        .into_iter()
+        .map(|(p, cpu)| (p, format::percent(cpu, 1)))
+        .collect();
         if !top.is_empty() {
             page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
         }
@@ -268,14 +268,11 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
     ];
 
     if !processes.is_empty() {
-        let mut sorted: Vec<&ProcessSample> = processes.iter().collect();
-        sorted.sort_by_key(|p| std::cmp::Reverse(p.memory));
-        let top: Vec<(&ProcessSample, String)> = sorted
-            .into_iter()
-            .take(5)
-            .filter(|p| p.memory > 0)
-            .map(|p| (p, format::size(p.memory)))
-            .collect();
+        let top: Vec<(&ProcessSample, String)> =
+            top_five(processes, |p| (p.memory > 0).then_some(p.memory), Ord::cmp)
+                .into_iter()
+                .map(|(p, mem)| (p, format::size(mem)))
+                .collect();
         if !top.is_empty() {
             page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
         }
@@ -668,15 +665,11 @@ fn gpu_page_view(
     page_sections.push(section(tr!("action-details")).content(stats_grid));
 
     if !processes.is_empty() {
-        let mut sorted: Vec<&ProcessSample> =
-            processes.iter().filter(|p| p.gpu.is_some()).collect();
-        sorted.sort_by(|a, b| b.gpu.unwrap_or(0.0).total_cmp(&a.gpu.unwrap_or(0.0)));
-        let top: Vec<(&ProcessSample, String)> = sorted
-            .into_iter()
-            .take(5)
-            .filter(|p| p.gpu.unwrap_or(0.0) >= 0.1)
-            .map(|p| (p, format::percent(p.gpu.unwrap_or(0.0), 0)))
-            .collect();
+        let top: Vec<(&ProcessSample, String)> =
+            top_five(processes, |p| p.gpu.filter(|&g| g >= 0.1), f64::total_cmp)
+                .into_iter()
+                .map(|(p, gpu)| (p, format::percent(gpu, 0)))
+                .collect();
         if !top.is_empty() {
             page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
         }
@@ -689,4 +682,67 @@ fn gpu_page_view(
         range,
         narrow,
     )
+}
+
+const TOP_PROCESS_LIMIT: usize = 5;
+
+fn top_five<'a, K>(
+    processes: &'a [ProcessSample],
+    mut key: impl FnMut(&ProcessSample) -> Option<K>,
+    cmp: impl Fn(&K, &K) -> std::cmp::Ordering,
+) -> Vec<(&'a ProcessSample, K)> {
+    let mut best: Vec<(&'a ProcessSample, K)> = Vec::with_capacity(TOP_PROCESS_LIMIT);
+    for proc in processes {
+        let Some(metric) = key(proc) else {
+            continue;
+        };
+        if best.len() == TOP_PROCESS_LIMIT && cmp(&metric, &best[TOP_PROCESS_LIMIT - 1].1).is_le() {
+            continue;
+        }
+        let pos = best
+            .iter()
+            .position(|(_, existing)| cmp(&metric, existing).is_gt())
+            .unwrap_or(best.len());
+        if best.len() == TOP_PROCESS_LIMIT {
+            best.pop();
+        }
+        best.insert(pos, (proc, metric));
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn top_five_matches_descending_sort_without_full_sort() {
+        let samples: Vec<ProcessSample> = [0.0, 12.5, 4.0, 88.0, 0.05, 33.2, 19.0, 51.4, 7.2]
+            .into_iter()
+            .enumerate()
+            .map(|(i, cpu)| ProcessSample {
+                pid: i as u32 + 1,
+                ppid: 1,
+                start_time: 10,
+                app: None,
+                name: Arc::from("proc"),
+                command: Arc::from("proc"),
+                uid: 1000,
+                user: Arc::from("alice"),
+                cpu,
+                memory: (i as u64 + 1) * 100,
+                disk: None,
+                gpu: None,
+                stopped: false,
+            })
+            .collect();
+        let top = top_five(
+            &samples,
+            |p| (p.cpu >= 0.1).then_some(p.cpu),
+            f64::total_cmp,
+        );
+        let cpus: Vec<f64> = top.into_iter().map(|(_, cpu)| cpu).collect();
+        assert_eq!(cpus, vec![88.0, 51.4, 33.2, 19.0, 12.5]);
+    }
 }
