@@ -1,6 +1,6 @@
 # Contributing
 
-Bugs and ideas go to the [issue tracker](https://github.com/meridian-de/locus/issues);
+Bugs and ideas go to the [issue tracker](https://github.com/hexmoss-dev/locus/issues);
 security problems do not, see [SECURITY.md](SECURITY.md).
 
 Before a change goes in:
@@ -22,7 +22,7 @@ Before a change goes in:
     locale/                    Fluent message catalogs (en-US built in, ru and uk installed)
     tests/catalog.rs           catalog syntax, key/variable parity, and plural tests
     src/app.rs                 LocusApp state, background sampling, D-Bus actions, and dialogs
-    src/settings.rs            KeyFile persistence under $XDG_CONFIG_HOME/io.github.meridian_de.locus/
+    src/settings.rs            KeyFile persistence under $XDG_CONFIG_HOME/org.hexmoss.Locus/
     src/state.rs               ring-buffered metric history, active page, sorting, and messages
     src/sampler.rs             /proc and /sys readings on a worker thread, with rate counters
     src/procfs.rs              pure parsers for /proc files
@@ -68,4 +68,4 @@ User-visible strings use Fluent catalogs under `locale/<lang>/locus.ftl` through
 macro in `src/i18n.rs`. English (`locale/en-US/locus.ftl`) is compiled into the binary as
 the fallback, and translated `.ftl` files are installed under `share/locale/<lang>/locus.ftl`.
 Desktop entry and AppStream metainfo translations live inline in
-`data/io.github.meridian_de.locus.desktop` and `data/io.github.meridian_de.locus.metainfo.xml`.
+`data/org.hexmoss.Locus.desktop` and `data/org.hexmoss.Locus.metainfo.xml`.

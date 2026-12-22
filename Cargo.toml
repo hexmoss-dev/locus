@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-or-later"
 description = "A system monitor for processes, services, startup apps, CPU, memory, disks, network, and GPU"
-repository = "https://github.com/meridian-de/locus"
+repository = "https://github.com/hexmoss-dev/locus"
 readme = "README.md"
 
 [features]
