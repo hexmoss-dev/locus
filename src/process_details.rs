@@ -2,7 +2,7 @@
 //! changing how a process is scheduled or signaling it safely.
 
 use crate::procfs::{self, Scheduling, Socket};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -12,8 +12,25 @@ pub const LISTED: usize = 200;
 
 const SCHED_IDLE: u32 = 5;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Overview,
+    Threads,
+    Files,
+    Network,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum Loaded<T> {
+    #[default]
+    Pending,
+    Denied,
+    Ready(T),
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Details {
+    pub overview_loaded: bool,
     /// The systemd unit holding the first process, where there is one.
     pub unit: Option<String>,
     pub nice: i32,
@@ -21,13 +38,30 @@ pub struct Details {
     pub in_background: bool,
     /// Seconds since the first process started.
     pub running_for: Option<u64>,
-    pub threads: Vec<ThreadInfo>,
-    /// The files and sockets open; `None` where the kernel does not let this user look.
-    pub files: Option<Vec<OpenFile>>,
-    pub sockets: Option<Vec<Socket>>,
+    pub threads: Loaded<Vec<ThreadInfo>>,
+    pub files: Loaded<Vec<OpenFile>>,
+    pub sockets: Loaded<Vec<Socket>>,
 }
 
-#[derive(Debug, Clone)]
+impl Details {
+    pub fn merge(&mut self, section: Section, incoming: Self) {
+        match section {
+            Section::Overview => {
+                self.overview_loaded = incoming.overview_loaded;
+                self.unit = incoming.unit;
+                self.nice = incoming.nice;
+                self.threads_count = incoming.threads_count;
+                self.in_background = incoming.in_background;
+                self.running_for = incoming.running_for;
+            }
+            Section::Threads => self.threads = incoming.threads,
+            Section::Files => self.files = incoming.files,
+            Section::Network => self.sockets = incoming.sockets,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadInfo {
     pub id: u32,
     pub name: String,
@@ -41,12 +75,28 @@ pub struct OpenFile {
     pub mode: u32,
 }
 
-/// Reads what the pane shows of `pids`, the processes of an app or a single process.
-pub fn read(pids: &[(u32, u64)], ticks_per_second: u64) -> Details {
+/// Reads the requested `section` for `pids`, skipping `/proc` walks other tabs do not show.
+pub fn read(pids: &[(u32, u64)], ticks_per_second: u64, section: Section) -> Details {
     let mut details = Details::default();
     let Some(&(first, start_time)) = pids.first() else {
         return details;
     };
+    match section {
+        Section::Overview => read_overview(pids, first, start_time, ticks_per_second, &mut details),
+        Section::Threads => read_threads(pids, &mut details),
+        Section::Files => read_files(pids, &mut details),
+        Section::Network => read_network(pids, first, &mut details),
+    }
+    details
+}
+
+fn read_overview(
+    pids: &[(u32, u64)],
+    first: u32,
+    start_time: u64,
+    ticks_per_second: u64,
+    details: &mut Details,
+) {
     if let Some(unit) = fs::read_to_string(format!("/proc/{first}/cgroup"))
         .ok()
         .as_deref()
@@ -59,34 +109,62 @@ pub fn read(pids: &[(u32, u64)], ticks_per_second: u64) -> Details {
     {
         details.nice = scheduling.nice;
         details.in_background = scheduling.policy == SCHED_IDLE;
+        details.threads_count += scheduling.threads;
     }
-    let started = start_time as f64 / ticks_per_second.max(1) as f64;
-    details.running_for = Some((time_since_boot() - started).max(0.0) as u64);
-
-    let mut threads = Vec::new();
-    let mut files = Vec::new();
-    let mut inodes = Vec::new();
-    let mut readable = false;
-    for (pid, _) in pids {
+    for &(pid, _) in &pids[1..] {
         details.threads_count += fs::read_to_string(format!("/proc/{pid}/stat"))
             .ok()
             .as_deref()
             .and_then(procfs::parse_scheduling)
             .map_or(0, |s: Scheduling| s.threads);
-        add_threads(*pid, &mut threads);
-        readable |= add_files(*pid, &mut files, &mut inodes).is_ok();
+    }
+    let started = start_time as f64 / ticks_per_second.max(1) as f64;
+    details.running_for = Some((time_since_boot() - started).max(0.0) as u64);
+    details.overview_loaded = true;
+}
+
+fn read_threads(pids: &[(u32, u64)], details: &mut Details) {
+    let mut threads = Vec::new();
+    for &(pid, _) in pids {
+        add_threads(pid, &mut threads);
     }
     threads.sort_by_key(|thread: &ThreadInfo| std::cmp::Reverse(thread.ticks));
     threads.truncate(LISTED);
-    details.threads = threads;
+    details.threads = Loaded::Ready(threads);
+}
+
+fn read_files(pids: &[(u32, u64)], details: &mut Details) {
+    let mut files = Vec::new();
+    let mut readable = false;
+    for &(pid, _) in pids {
+        readable |= add_files(pid, &mut files).is_ok();
+    }
+    if !readable {
+        details.files = Loaded::Denied;
+        return;
+    }
     files.sort_by(|a: &OpenFile, b: &OpenFile| a.path.cmp(&b.path));
     files.dedup();
     files.truncate(LISTED);
-    if readable {
-        details.files = Some(files);
-        details.sockets = Some(sockets_of(first, &inodes));
+    details.files = Loaded::Ready(files);
+}
+
+fn read_network(pids: &[(u32, u64)], first: u32, details: &mut Details) {
+    let mut inodes = HashSet::new();
+    let mut readable = false;
+    for &(pid, _) in pids {
+        readable |= add_socket_inodes(pid, &mut inodes).is_ok();
     }
-    details
+    if !readable {
+        details.sockets = Loaded::Denied;
+        return;
+    }
+    let sockets = if inodes.is_empty() {
+        Vec::new()
+    } else {
+        sockets_of(first, &inodes)
+    };
+    details.sockets = Loaded::Ready(sockets);
 }
 
 /// Seconds since the machine started, on the clock a process's start time is on, which
@@ -129,20 +207,14 @@ fn add_threads(pid: u32, threads: &mut Vec<ThreadInfo>) {
     }
 }
 
-/// Adds the files `pid` has open, and the inodes of its sockets.
-fn add_files(pid: u32, files: &mut Vec<OpenFile>, inodes: &mut Vec<u64>) -> io::Result<()> {
+/// Adds the regular/path files `pid` has open.
+fn add_files(pid: u32, files: &mut Vec<OpenFile>) -> io::Result<()> {
     for entry in fs::read_dir(format!("/proc/{pid}/fd"))?.flatten() {
         let Ok(target) = fs::read_link(entry.path()) else {
             continue;
         };
         let target = target.to_string_lossy();
-        if let Some(inode) = target
-            .strip_prefix("socket:[")
-            .and_then(|rest| rest.strip_suffix(']'))
-            .and_then(|inode| inode.parse().ok())
-        {
-            inodes.push(inode);
-        } else if target.starts_with('/') {
+        if target.starts_with('/') {
             let info = format!("/proc/{pid}/fdinfo/{}", entry.file_name().to_string_lossy());
             let mode = fs::read_to_string(info)
                 .ok()
@@ -158,9 +230,27 @@ fn add_files(pid: u32, files: &mut Vec<OpenFile>, inodes: &mut Vec<u64>) -> io::
     Ok(())
 }
 
+/// Collects the socket inodes `pid` has open without touching `/proc/{pid}/fdinfo`.
+fn add_socket_inodes(pid: u32, inodes: &mut HashSet<u64>) -> io::Result<()> {
+    for entry in fs::read_dir(format!("/proc/{pid}/fd"))?.flatten() {
+        let Ok(target) = fs::read_link(entry.path()) else {
+            continue;
+        };
+        let target = target.to_string_lossy();
+        if let Some(inode) = target
+            .strip_prefix("socket:[")
+            .and_then(|rest| rest.strip_suffix(']'))
+            .and_then(|inode| inode.parse().ok())
+        {
+            inodes.insert(inode);
+        }
+    }
+    Ok(())
+}
+
 /// The network sockets among `inodes`, which are of a process in the network namespace of
 /// `pid`. Other sockets, local to the machine, are in tables of their own.
-fn sockets_of(pid: u32, inodes: &[u64]) -> Vec<Socket> {
+fn sockets_of(pid: u32, inodes: &HashSet<u64>) -> Vec<Socket> {
     let mut found: HashMap<u64, Socket> = HashMap::new();
     for table in ["tcp", "tcp6", "udp", "udp6"] {
         if let Ok(text) = fs::read_to_string(format!("/proc/{pid}/net/{table}")) {
@@ -281,12 +371,51 @@ mod tests {
     #[test]
     fn details_of_this_process() {
         let pid = std::process::id();
+        let pids = [(pid, start_time(pid))];
         let open = fs::File::open("/proc/self/stat").unwrap();
-        let details = read(&[(pid, start_time(pid))], 100);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let overview = read(&pids, 100, Section::Overview);
+        assert!(overview.overview_loaded);
+        assert!(overview.threads_count >= 1);
+        assert_eq!(overview.threads, Loaded::Pending);
+        assert_eq!(overview.files, Loaded::Pending);
+        assert_eq!(overview.sockets, Loaded::Pending);
+
+        let threads = read(&pids, 100, Section::Threads);
+        assert!(!threads.overview_loaded);
+        assert!(matches!(
+            threads.threads,
+            Loaded::Ready(ref list) if list.iter().any(|t| t.id == pid)
+        ));
+        assert_eq!(threads.files, Loaded::Pending);
+        assert_eq!(threads.sockets, Loaded::Pending);
+
+        let files = read(&pids, 100, Section::Files);
+        assert!(matches!(files.files, Loaded::Ready(ref list) if !list.is_empty()));
+        assert_eq!(files.threads, Loaded::Pending);
+        assert_eq!(files.sockets, Loaded::Pending);
+
+        let network = read(&pids, 100, Section::Network);
+        assert!(matches!(
+            network.sockets,
+            Loaded::Ready(ref list) if list.iter().any(|s| s.local.port() == port)
+        ));
+        assert_eq!(network.threads, Loaded::Pending);
+        assert_eq!(network.files, Loaded::Pending);
+
+        let mut merged = overview;
+        merged.merge(Section::Threads, threads);
+        merged.merge(Section::Files, files);
+        merged.merge(Section::Network, network);
+        assert!(merged.overview_loaded);
+        assert!(matches!(merged.threads, Loaded::Ready(_)));
+        assert!(matches!(merged.files, Loaded::Ready(_)));
+        assert!(matches!(merged.sockets, Loaded::Ready(_)));
+
+        drop(listener);
         drop(open);
-        assert!(details.threads_count >= 1);
-        assert!(details.threads.iter().any(|t| t.id == pid));
-        assert!(details.files.is_some());
     }
 
     #[test]
@@ -300,7 +429,7 @@ mod tests {
 
         set_nice(pid, started, 5).unwrap();
         set_in_background(pid, started, true).unwrap();
-        let details = read(&[(pid, started)], 100);
+        let details = read(&[(pid, started)], 100, Section::Overview);
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(details.nice, 5);
