@@ -8,6 +8,9 @@ description = "A system monitor for processes, services, startup apps, CPU, memo
 repository = "https://github.com/meridian-de/locus"
 readme = "README.md"
 
+[features]
+demo = []
+
 [dependencies]
 libc = "0.2"
 meridian-desktop = "0.7.0"

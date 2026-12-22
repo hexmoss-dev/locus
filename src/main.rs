@@ -3,6 +3,8 @@ mod autostart;
 #[cfg(test)]
 mod bench;
 mod config;
+#[cfg(feature = "demo")]
+mod demo;
 mod format;
 mod gpu;
 mod i18n;
@@ -23,6 +25,15 @@ fn main() -> ExitCode {
     // SAFETY: first call in main before spawning any threads; enables localeconv() decimal points.
     unsafe { libc::setlocale(libc::LC_NUMERIC, c"".as_ptr()) };
 
+    #[cfg(feature = "demo")]
+    let demo_mode = std::env::args().skip(1).any(|arg| arg == "--demo");
+    #[cfg(feature = "demo")]
+    let saved = if demo_mode {
+        demo::settings()
+    } else {
+        Settings::load()
+    };
+    #[cfg(not(feature = "demo"))]
     let saved = Settings::load();
     let translators = tr!("translator-credits");
     let translators = if translators == "translator-credits" {
@@ -62,5 +73,11 @@ fn main() -> ExitCode {
         .maximized(saved.window_maximized)
         .about(about)
         .shortcuts(shortcuts)
-        .run(move |sender| LocusApp::new(sender, saved))
+        .run(move |sender| {
+            #[cfg(feature = "demo")]
+            if demo_mode {
+                return LocusApp::new_demo(sender, saved);
+            }
+            LocusApp::new(sender, saved)
+        })
 }
