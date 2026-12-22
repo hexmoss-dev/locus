@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 use zbus::blocking::{Connection, Proxy};
 use zbus::proxy::MethodFlags;
@@ -16,6 +17,9 @@ const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
+static SYSTEM_BUS: Mutex<Option<Connection>> = Mutex::new(None);
+static SESSION_BUS: Mutex<Option<Connection>> = Mutex::new(None);
+
 /// Which instance of systemd: the machine's, or the one running the user's session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scope {
@@ -25,11 +29,26 @@ pub enum Scope {
 
 impl Scope {
     pub fn connect(self) -> Result<Connection, String> {
-        let result = match self {
+        let slot = match self {
+            Scope::System => &SYSTEM_BUS,
+            Scope::User => &SESSION_BUS,
+        };
+        {
+            let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(conn) = guard.as_ref()
+                && !conn.is_closed()
+            {
+                return Ok(conn.clone());
+            }
+        }
+        let fresh = match self {
             Scope::System => Connection::system(),
             Scope::User => Connection::session(),
-        };
-        result.map_err(|error| error.to_string())
+        }
+        .map_err(|error| error.to_string())?;
+        let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(fresh.clone());
+        Ok(fresh)
     }
 }
 
@@ -151,9 +170,8 @@ fn template_of(name: &str) -> String {
     }
 }
 
-/// What a service used, by name, from its control group: bytes of memory now, and microseconds
-/// on a processor so far.
-pub fn read_usage(scope: Scope) -> HashMap<String, (u64, u64)> {
+/// Bytes of memory each service currently uses, by unit name, from its control group.
+pub fn read_usage(scope: Scope) -> HashMap<String, u64> {
     let mut usage = HashMap::new();
     add_usage(Path::new("/sys/fs/cgroup"), scope, false, 0, &mut usage);
     usage
@@ -164,7 +182,7 @@ fn add_usage(
     scope: Scope,
     in_user_manager: bool,
     depth: usize,
-    usage: &mut HashMap<String, (u64, u64)>,
+    usage: &mut HashMap<String, u64>,
 ) {
     if depth > 6 {
         return;
@@ -180,8 +198,11 @@ fn add_usage(
         let path = entry.path();
         let is_manager = name.starts_with("user@") && name.ends_with(".service");
         if name.ends_with(".slice") {
+            if scope == Scope::User && !in_user_manager && !name.starts_with("user") {
+                continue;
+            }
             add_usage(&path, scope, in_user_manager, depth + 1, usage);
-        } else if is_manager {
+        } else if is_manager && scope == Scope::User {
             add_usage(&path, scope, true, depth + 1, usage);
         }
         let ours = in_user_manager == (scope == Scope::User);
@@ -190,21 +211,9 @@ fn add_usage(
                 .ok()
                 .and_then(|text| text.trim().parse().ok())
                 .unwrap_or(0);
-            let cpu = fs::read_to_string(path.join("cpu.stat"))
-                .ok()
-                .as_deref()
-                .and_then(parse_cpu_usage)
-                .unwrap_or(0);
-            usage.insert(name.to_owned(), (memory, cpu));
+            usage.insert(name.to_owned(), memory);
         }
     }
-}
-
-fn parse_cpu_usage(text: &str) -> Option<u64> {
-    let line = text
-        .lines()
-        .find_map(|line| line.strip_prefix("usage_usec "))?;
-    line.trim().parse().ok()
 }
 
 /// A change to make to a service.
@@ -332,13 +341,32 @@ pub fn read_details(scope: Scope, name: &str) -> Result<ServiceDetails, String> 
     })
 }
 
-/// How long an app started by the user's systemd took to start, where it was.
-pub fn unit_start_time(scope: Scope, name: &str) -> Option<Duration> {
-    let connection = scope.connect().ok()?;
-    let manager = proxy(&connection, PATH, MANAGER).ok()?;
-    let path: OwnedObjectPath = manager.call("LoadUnit", &(name,)).ok()?;
-    let unit = properties_of(&connection, path.as_str(), UNIT).ok()?;
-    start_time(&unit)
+fn prop_get_u64(
+    connection: &Connection,
+    path: &str,
+    interface: &str,
+    property: &str,
+) -> Option<u64> {
+    let reply = connection
+        .call_method(
+            Some(SERVICE),
+            path,
+            Some(PROPERTIES),
+            "Get",
+            &(interface, property),
+        )
+        .ok()?;
+    let value: OwnedValue = reply.body().deserialize().ok()?;
+    u64::try_from(&value).ok()
+}
+
+fn unit_boot_duration(connection: &Connection, path: &str, finish: u64) -> Option<Duration> {
+    let ended = prop_get_u64(connection, path, UNIT, "ActiveEnterTimestampMonotonic")?;
+    if ended == 0 || (finish > 0 && ended > finish) {
+        return None;
+    }
+    let began = prop_get_u64(connection, path, UNIT, "InactiveExitTimestampMonotonic")?;
+    (began > 0 && ended > began).then(|| Duration::from_micros(ended - began))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -386,59 +414,79 @@ fn parts_of(stamps: BootStamps, in_container: bool) -> Option<BootTimes> {
     Some(times)
 }
 
-pub fn read_boot_times() -> Result<Option<BootTimes>, String> {
-    let connection = Scope::System.connect()?;
-    let system = properties_of(&connection, PATH, MANAGER)?;
-    let stamps = BootStamps {
-        firmware: prop_u64(&system, "FirmwareTimestampMonotonic"),
-        loader: prop_u64(&system, "LoaderTimestampMonotonic"),
-        userspace: prop_u64(&system, "UserspaceTimestampMonotonic"),
-        finish: prop_u64(&system, "FinishTimestampMonotonic"),
-    };
-    let Some(mut times) = parts_of(stamps, Path::new("/run/systemd/container").exists()) else {
-        return Ok(None);
-    };
-    times.at = prop_u64(&system, "UserspaceTimestamp");
-    if let Ok(connection) = Scope::User.connect()
-        && let Ok(user) = properties_of(&connection, PATH, MANAGER)
-    {
-        let began = prop_u64(&user, "UserspaceTimestampMonotonic");
-        let ended = prop_u64(&user, "FinishTimestampMonotonic");
-        times.session = Duration::from_micros(ended.saturating_sub(began));
-    }
-    Ok(Some(times))
+/// Startup page telemetry fetched over reused system and user D-Bus connections.
+#[derive(Debug, Default)]
+pub struct StartupTelemetry {
+    pub start_times: HashMap<String, Duration>,
+    pub boot: Option<BootTimes>,
+    pub slowest: Vec<(String, Duration)>,
 }
 
-/// The services of the machine that took the longest to come up during boot, the slowest first.
-pub fn slowest_services(count: usize) -> Result<Vec<(String, Duration)>, String> {
-    let connection = Scope::System.connect()?;
-    let manager = proxy(&connection, PATH, MANAGER)?;
-    let finish = prop_u64(
-        &properties_of(&connection, PATH, MANAGER)?,
-        "FinishTimestampMonotonic",
-    );
-    let units: Vec<UnitTuple> = manager
-        .call("ListUnits", &())
-        .map_err(|error| error.to_string())?;
-    let mut times = Vec::new();
-    for (name, _, _, _, _, _, path, ..) in units {
-        if !name.ends_with(".service") {
-            continue;
-        }
-        let Ok(properties) = properties_of(&connection, path.as_str(), UNIT) else {
-            continue;
-        };
-        // One restarted since says nothing about the boot.
-        if finish > 0 && prop_u64(&properties, "ActiveEnterTimestampMonotonic") > finish {
-            continue;
-        }
-        if let Some(time) = start_time(&properties) {
-            times.push((name, time));
+/// Reads autostart unit durations, boot breakdown, and the slowest boot services in one pass,
+/// sharing cached bus connections and a single system Manager `GetAll` call.
+pub fn read_startup_telemetry(
+    autostart_units: &[(String, String)],
+    slowest_count: usize,
+) -> StartupTelemetry {
+    let mut telemetry = StartupTelemetry::default();
+    let user_conn = Scope::User.connect().ok();
+
+    if let Some(conn) = &user_conn
+        && let Ok(manager) = proxy(conn, PATH, MANAGER)
+    {
+        for (entry_id, unit) in autostart_units {
+            let Ok(path) = manager.call::<_, _, OwnedObjectPath>("LoadUnit", &(unit.as_str(),))
+            else {
+                continue;
+            };
+            if let Some(dur) = unit_boot_duration(conn, path.as_str(), 0) {
+                telemetry.start_times.insert(entry_id.clone(), dur);
+            }
         }
     }
-    times.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
-    times.truncate(count);
-    Ok(times)
+
+    let Ok(sys_conn) = Scope::System.connect() else {
+        return telemetry;
+    };
+    let Ok(system_props) = properties_of(&sys_conn, PATH, MANAGER) else {
+        return telemetry;
+    };
+    let finish = prop_u64(&system_props, "FinishTimestampMonotonic");
+    let stamps = BootStamps {
+        firmware: prop_u64(&system_props, "FirmwareTimestampMonotonic"),
+        loader: prop_u64(&system_props, "LoaderTimestampMonotonic"),
+        userspace: prop_u64(&system_props, "UserspaceTimestampMonotonic"),
+        finish,
+    };
+    if let Some(mut times) = parts_of(stamps, Path::new("/run/systemd/container").exists()) {
+        times.at = prop_u64(&system_props, "UserspaceTimestamp");
+        if let Some(conn) = &user_conn
+            && let Some(began) = prop_get_u64(conn, PATH, MANAGER, "UserspaceTimestampMonotonic")
+            && let Some(ended) = prop_get_u64(conn, PATH, MANAGER, "FinishTimestampMonotonic")
+        {
+            times.session = Duration::from_micros(ended.saturating_sub(began));
+        }
+        telemetry.boot = Some(times);
+    }
+
+    if let Ok(manager) = proxy(&sys_conn, PATH, MANAGER)
+        && let Ok(units) = manager.call::<_, _, Vec<UnitTuple>>("ListUnits", &())
+    {
+        let mut times = Vec::new();
+        for (name, _, load, _, _, _, path, ..) in units {
+            if !name.ends_with(".service") || load != "loaded" {
+                continue;
+            }
+            if let Some(time) = unit_boot_duration(&sys_conn, path.as_str(), finish) {
+                times.push((name, time));
+            }
+        }
+        times.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+        times.truncate(slowest_count);
+        telemetry.slowest = times;
+    }
+
+    telemetry
 }
 
 /// The last lines the journal has of a service.
@@ -474,12 +522,27 @@ mod tests {
     }
 
     #[test]
-    fn processor_time_of_a_group() {
-        assert_eq!(
-            parse_cpu_usage("usage_usec 123456\nuser_usec 100000\n"),
-            Some(123_456)
-        );
-        assert_eq!(parse_cpu_usage("user_usec 100000\n"), None);
+    fn add_usage_reads_only_matching_scope_memory() {
+        let root = std::env::temp_dir().join(format!("locus-cgroup-{}", std::process::id()));
+        let sys_svc = root.join("system.slice/sshd.service");
+        let user_svc =
+            root.join("user.slice/user-1000.slice/user@1000.service/app.slice/pipewire.service");
+        fs::create_dir_all(&sys_svc).unwrap();
+        fs::create_dir_all(&user_svc).unwrap();
+        fs::write(sys_svc.join("memory.current"), "4096\n").unwrap();
+        fs::write(user_svc.join("memory.current"), "8192\n").unwrap();
+
+        let mut system_usage = HashMap::new();
+        add_usage(&root, Scope::System, false, 0, &mut system_usage);
+        assert_eq!(system_usage.get("sshd.service"), Some(&4096));
+        assert!(!system_usage.contains_key("pipewire.service"));
+
+        let mut user_usage = HashMap::new();
+        add_usage(&root, Scope::User, false, 0, &mut user_usage);
+        assert_eq!(user_usage.get("pipewire.service"), Some(&8192));
+        assert!(!user_usage.contains_key("sshd.service"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
