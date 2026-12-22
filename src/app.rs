@@ -5,7 +5,7 @@ use crate::autostart;
 use crate::format;
 use crate::process_details;
 use crate::sampler::{self, BASELINE, ProcessSample, Sampler, Snapshot, System};
-use crate::settings::{ProcessArrangement, Settings};
+use crate::settings::{ProcessArrangement, Settings, SettingsWriter};
 use crate::state::{
     AddAppEntry, ConfirmAction, DetailsTab, FullLogModal, History, Message, PageId, ProcessRow,
     ProcessRowKey, ProcessSort, ProcessSortColumn, ServiceFilter, ServiceRow, ServiceSort,
@@ -31,7 +31,7 @@ fn services_due_at(refreshed_at: Option<Instant>, now: Instant) -> bool {
 }
 
 enum SampleSource {
-    Live(Arc<Mutex<Sampler>>),
+    Live(Arc<Mutex<Option<Sampler>>>),
     #[cfg(feature = "demo")]
     Demo(Arc<Mutex<crate::demo::DemoSampler>>),
 }
@@ -40,6 +40,7 @@ pub struct LocusApp {
     sender: Sender<Message>,
     source: SampleSource,
     settings: Settings,
+    settings_writer: SettingsWriter,
     my_uid: u32,
     systemd_available: bool,
 
@@ -97,6 +98,8 @@ pub struct LocusApp {
     slowest_services: Vec<(String, Duration)>,
     startup_loaded: bool,
     add_app_open: bool,
+    add_app_loading: bool,
+    add_app_task: Option<Task>,
     add_app_query: String,
     installed_apps: Vec<AddAppEntry>,
 
@@ -106,14 +109,23 @@ pub struct LocusApp {
 
 impl LocusApp {
     pub fn new(sender: Sender<Message>, settings: Settings) -> Self {
+        Self::new_with_writer(sender, settings, SettingsWriter::new())
+    }
+
+    fn new_with_writer(
+        sender: Sender<Message>,
+        settings: Settings,
+        settings_writer: SettingsWriter,
+    ) -> Self {
         format::set_binary(settings.binary_units);
         // SAFETY: geteuid is always safe to call and returns the process's effective UID.
         let my_uid = unsafe { libc::geteuid() };
         let systemd_available = systemd::is_running();
         let mut app = Self::with_source(
             sender,
-            SampleSource::Live(Arc::new(Mutex::new(Sampler::new()))),
+            SampleSource::Live(Arc::new(Mutex::new(None))),
             settings,
+            settings_writer,
             my_uid,
             systemd_available,
         );
@@ -131,6 +143,7 @@ impl LocusApp {
             sender,
             SampleSource::Demo(Arc::new(Mutex::new(demo_sampler))),
             settings,
+            SettingsWriter::disabled(),
             crate::demo::uid(),
             false,
         );
@@ -150,6 +163,7 @@ impl LocusApp {
         sender: Sender<Message>,
         source: SampleSource,
         settings: Settings,
+        settings_writer: SettingsWriter,
         my_uid: u32,
         systemd_available: bool,
     ) -> Self {
@@ -157,6 +171,7 @@ impl LocusApp {
             sender,
             source,
             settings,
+            settings_writer,
             my_uid,
             systemd_available,
             suspended: false,
@@ -210,6 +225,8 @@ impl LocusApp {
             slowest_services: Vec::new(),
             startup_loaded: false,
             add_app_open: false,
+            add_app_loading: false,
+            add_app_task: None,
             add_app_query: String::new(),
             installed_apps: Vec::new(),
             confirm: None,
@@ -227,9 +244,15 @@ impl LocusApp {
         }
     }
 
-    fn save_settings(&self) {
+    fn save_settings(&mut self) {
         if !self.is_demo() {
-            self.settings.save();
+            self.settings_writer.save(self.settings.clone());
+        }
+    }
+
+    fn save_settings_debounced(&mut self) {
+        if !self.is_demo() {
+            self.settings_writer.schedule(self.settings.clone());
         }
     }
 
@@ -260,7 +283,8 @@ impl LocusApp {
                 let sampler = Arc::clone(sampler);
                 self.sample_task = Some(self.sender.spawn_blocking(move || {
                     let mut guard = sampler.lock().unwrap_or_else(|e| e.into_inner());
-                    Message::SnapshotArrived(Box::new(guard.sample(scope)))
+                    let sampler = guard.get_or_insert_with(Sampler::new);
+                    Message::SnapshotArrived(Box::new(sampler.sample(scope)))
                 }));
             }
             #[cfg(feature = "demo")]
@@ -422,34 +446,31 @@ impl LocusApp {
         }));
     }
 
-    fn send_signal(&self, pids: &[(u32, u64)], name: &str, signal: i32) {
+    fn send_signal(&self, pids: Vec<(u32, u64)>, name: String, signal: i32) {
         if self.is_demo() {
             return;
         }
-        let mut sent = 0usize;
-        let mut denied = false;
-        let mut vanished = 0usize;
-        for &(pid, start_time) in pids {
-            match process_details::send_signal(pid, start_time, signal) {
-                Ok(()) => sent += 1,
-                Err(err) if err.raw_os_error() == Some(libc::ESRCH) => vanished += 1,
-                Err(_) => denied = true,
-            }
-        }
-        let toast = if denied {
-            tr!("signal-permission-denied", name = name)
-        } else if sent == 0 && vanished > 0 {
-            tr!("signal-not-running", name = name)
-        } else {
-            match signal {
-                libc::SIGKILL => tr!("signal-killed", name = name),
-                libc::SIGTERM => tr!("signal-ended", name = name),
-                libc::SIGSTOP => tr!("signal-stopped", name = name),
-                libc::SIGCONT => tr!("signal-continued", name = name),
-                _ => tr!("signal-sent", name = name),
-            }
-        };
-        self.sender.toast(toast);
+        self.sender
+            .spawn_blocking(move || {
+                let mut sent = 0usize;
+                let mut denied = false;
+                let mut vanished = 0usize;
+                for (pid, start_time) in pids {
+                    match process_details::send_signal(pid, start_time, signal) {
+                        Ok(()) => sent += 1,
+                        Err(err) if err.raw_os_error() == Some(libc::ESRCH) => vanished += 1,
+                        Err(_) => denied = true,
+                    }
+                }
+                Message::ProcessSignaled {
+                    name,
+                    signal,
+                    sent,
+                    vanished,
+                    denied,
+                }
+            })
+            .detach();
     }
 
     fn shortcut_sections(&self) -> Vec<ShortcutSection> {
@@ -642,7 +663,7 @@ impl LocusApp {
                         self.settings.window_maximized,
                     )
                 {
-                    self.save_settings();
+                    self.save_settings_debounced();
                 }
                 if was_suspended && !self.suspended {
                     self.trigger_sample();
@@ -695,6 +716,8 @@ impl LocusApp {
             | Message::SendSignalImmediate { .. }
             | Message::SetNice { .. }
             | Message::SetIdlePriority { .. }
+            | Message::ProcessSignaled { .. }
+            | Message::ProcessPriorityDone { .. }
             | Message::ProcessDetailsLoaded(_, _)
             | Message::CopyText(_, _) => self.apply_process_message(message),
 
@@ -720,6 +743,7 @@ impl LocusApp {
             | Message::ToggleStartupEntry(_, _)
             | Message::AskRemoveStartup(_)
             | Message::OpenAddAppDialog
+            | Message::InstalledAppsLoaded(_)
             | Message::AddAppSearchChanged(_)
             | Message::AddStartupApp(_)
             | Message::CloseAddAppDialog
@@ -826,43 +850,81 @@ impl LocusApp {
                 true
             }
             Message::SendSignalImmediate { pids, name, signal } => {
-                self.send_signal(&pids, &name, signal);
-                self.trigger_sample();
+                self.send_signal(pids, name, signal);
                 false
             }
             Message::SetNice { pids, nice } => {
                 if self.is_demo() {
                     return false;
                 }
-                let mut ok = true;
-                for (pid, start_time) in pids {
-                    if process_details::set_nice(pid, start_time, nice).is_err() {
-                        ok = false;
-                    }
-                }
-                if ok {
-                    self.sender.toast(tr!("toast-priority-updated"));
-                } else {
-                    self.sender.toast(tr!("toast-priority-denied"));
-                }
-                self.refresh_process_details();
+                self.sender
+                    .spawn_blocking(move || {
+                        let mut ok = true;
+                        for (pid, start_time) in pids {
+                            if process_details::set_nice(pid, start_time, nice).is_err() {
+                                ok = false;
+                            }
+                        }
+                        Message::ProcessPriorityDone {
+                            is_policy: false,
+                            ok,
+                        }
+                    })
+                    .detach();
                 false
             }
             Message::SetIdlePriority { pids, idle } => {
                 if self.is_demo() {
                     return false;
                 }
-                let mut ok = true;
-                for (pid, start_time) in pids {
-                    if process_details::set_in_background(pid, start_time, idle).is_err() {
-                        ok = false;
-                    }
-                }
-                if ok {
-                    self.sender.toast(tr!("toast-policy-updated"));
+                self.sender
+                    .spawn_blocking(move || {
+                        let mut ok = true;
+                        for (pid, start_time) in pids {
+                            if process_details::set_in_background(pid, start_time, idle).is_err() {
+                                ok = false;
+                            }
+                        }
+                        Message::ProcessPriorityDone {
+                            is_policy: true,
+                            ok,
+                        }
+                    })
+                    .detach();
+                false
+            }
+            Message::ProcessSignaled {
+                name,
+                signal,
+                sent,
+                vanished,
+                denied,
+            } => {
+                let toast = if denied {
+                    tr!("signal-permission-denied", name = &name)
+                } else if sent == 0 && vanished > 0 {
+                    tr!("signal-not-running", name = &name)
                 } else {
-                    self.sender.toast(tr!("toast-policy-denied"));
-                }
+                    match signal {
+                        libc::SIGKILL => tr!("signal-killed", name = &name),
+                        libc::SIGTERM => tr!("signal-ended", name = &name),
+                        libc::SIGSTOP => tr!("signal-stopped", name = &name),
+                        libc::SIGCONT => tr!("signal-continued", name = &name),
+                        _ => tr!("signal-sent", name = &name),
+                    }
+                };
+                self.sender.toast(toast);
+                self.trigger_sample();
+                false
+            }
+            Message::ProcessPriorityDone { is_policy, ok } => {
+                let toast = match (is_policy, ok) {
+                    (false, true) => tr!("toast-priority-updated"),
+                    (false, false) => tr!("toast-priority-denied"),
+                    (true, true) => tr!("toast-policy-updated"),
+                    (true, false) => tr!("toast-policy-denied"),
+                };
+                self.sender.toast(toast);
                 self.refresh_process_details();
                 false
             }
@@ -1090,20 +1152,29 @@ impl LocusApp {
                 true
             }
             Message::OpenAddAppDialog => {
-                let existing: HashSet<&str> =
-                    self.startup_entries.iter().map(|e| e.id.as_str()).collect();
-                #[cfg(feature = "demo")]
-                let list = if self.is_demo() {
-                    crate::demo::addable_apps(&existing)
-                } else {
-                    Self::collect_installed_apps(&existing)
-                };
-                #[cfg(not(feature = "demo"))]
-                let list = Self::collect_installed_apps(&existing);
-                self.installed_apps = list;
                 self.add_app_query.clear();
                 self.add_app_open = true;
+                #[cfg(feature = "demo")]
+                if self.is_demo() {
+                    let existing: HashSet<&str> =
+                        self.startup_entries.iter().map(|e| e.id.as_str()).collect();
+                    self.installed_apps = crate::demo::addable_apps(&existing);
+                    self.add_app_loading = false;
+                    return true;
+                }
+                let existing: HashSet<String> =
+                    self.startup_entries.iter().map(|e| e.id.clone()).collect();
+                self.installed_apps.clear();
+                self.add_app_loading = true;
+                self.add_app_task = Some(self.sender.spawn_blocking(move || {
+                    Message::InstalledAppsLoaded(Self::collect_installed_apps(&existing))
+                }));
                 true
+            }
+            Message::InstalledAppsLoaded(list) => {
+                self.add_app_loading = false;
+                self.installed_apps = list;
+                self.add_app_open
             }
             Message::AddAppSearchChanged(query) => {
                 if self.add_app_query == query {
@@ -1114,6 +1185,8 @@ impl LocusApp {
             }
             Message::AddStartupApp(desktop_id) => {
                 self.add_app_open = false;
+                self.add_app_loading = false;
+                self.add_app_task = None;
                 if self.is_demo() {
                     return true;
                 }
@@ -1131,6 +1204,8 @@ impl LocusApp {
                     return false;
                 }
                 self.add_app_open = false;
+                self.add_app_loading = false;
+                self.add_app_task = None;
                 true
             }
             Message::StartupChanged(result) => {
@@ -1144,7 +1219,7 @@ impl LocusApp {
         }
     }
 
-    fn collect_installed_apps(existing: &HashSet<&str>) -> Vec<AddAppEntry> {
+    fn collect_installed_apps(existing: &HashSet<String>) -> Vec<AddAppEntry> {
         let mut list: Vec<AddAppEntry> = apps::all()
             .into_iter()
             .filter(|entry| entry.shows() && !existing.contains(entry.app_id()))
@@ -1223,8 +1298,7 @@ impl LocusApp {
                 };
                 match action {
                     ConfirmAction::SignalProcess { pids, name, signal } => {
-                        self.send_signal(&pids, &name, signal);
-                        self.trigger_sample();
+                        self.send_signal(pids, name, signal);
                     }
                     ConfirmAction::RemoveStartup(entry) => {
                         if self.is_demo() {
@@ -1402,6 +1476,7 @@ impl App for LocusApp {
             body = body.over([startup::add_app_dialog(
                 &self.installed_apps,
                 &self.add_app_query,
+                self.add_app_loading,
             )]);
         }
         if let Some(modal) = &self.full_log {
@@ -1786,6 +1861,84 @@ mod tests {
         })));
         assert!(driver.with(|app| app.process_rows.is_empty()));
         assert!(driver.shows("No Running Apps"));
+    }
+
+    #[test]
+    fn window_resize_debounces_and_flushes_on_drop() {
+        let dir = std::env::temp_dir().join(format!("locus-app-resize-{}", std::process::id()));
+        let path = dir.join("settings.conf");
+        let _ = std::fs::remove_dir_all(&dir);
+        {
+            let writer = SettingsWriter::with_path(Some(path.clone()), Duration::from_secs(30));
+            let mut driver = AppDriver::with_size(1040.0, 720.0, |sender| {
+                LocusApp::new_with_writer(sender, Settings::default(), writer)
+            });
+            for w in [1100.0, 1150.0, 1280.0] {
+                driver.send(Message::WindowChanged(
+                    meridian_toolkit::WindowGeometry::new(w, 840.0),
+                ));
+            }
+            assert!(
+                !path.exists(),
+                "window resize should debounce writes instead of blocking synchronously"
+            );
+        }
+        let saved = Settings::load_from(&path);
+        assert_eq!((saved.window_width, saved.window_height), (1280, 840));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_add_app_dialog_loads_apps_off_thread() {
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings::default(),
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        driver.send(Message::OpenAddAppDialog);
+        assert!(driver.with(|app| app.add_app_open));
+        assert!(driver.shows("Add Startup App"));
+        driver.run_until("installed apps loaded", |d| {
+            d.with(|app| !app.add_app_loading)
+        });
+        driver.send(Message::CloseAddAppDialog);
+        assert!(driver.with(|app| !app.add_app_open));
+    }
+
+    #[test]
+    fn signal_and_priority_messages_run_off_thread() {
+        use std::os::unix::process::ExitStatusExt;
+        use std::process::Command;
+
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let started = crate::procfs::parse_stat(&stat).unwrap().start_time;
+
+        let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings::default(),
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        driver.send(Message::SetNice {
+            pids: vec![(pid, started)],
+            nice: 5,
+        });
+        driver.run_until("nice applied off-thread", |_| {
+            process_details::read(&[(pid, started)], 100).nice == 5
+        });
+
+        driver.send(Message::SendSignalImmediate {
+            pids: vec![(pid, started)],
+            name: "sleep".to_owned(),
+            signal: libc::SIGKILL,
+        });
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
     }
 
     #[cfg(feature = "demo")]

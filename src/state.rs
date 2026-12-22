@@ -301,6 +301,17 @@ pub enum Message {
         pids: Vec<(u32, u64)>,
         idle: bool,
     },
+    ProcessSignaled {
+        name: String,
+        signal: i32,
+        sent: usize,
+        vanished: usize,
+        denied: bool,
+    },
+    ProcessPriorityDone {
+        is_policy: bool,
+        ok: bool,
+    },
     ProcessDetailsLoaded(ProcessRowKey, Box<process_details::Details>),
     CopyText(String, String),
 
@@ -331,6 +342,7 @@ pub enum Message {
     ToggleStartupEntry(autostart::Entry, bool),
     AskRemoveStartup(autostart::Entry),
     OpenAddAppDialog,
+    InstalledAppsLoaded(Vec<AddAppEntry>),
     AddAppSearchChanged(String),
     AddStartupApp(String),
     CloseAddAppDialog,
