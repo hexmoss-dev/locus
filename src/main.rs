@@ -67,7 +67,7 @@ fn main() -> ExitCode {
     }];
 
     Program::new(config::APP_ID)
-        .name("Locus")
+        .name(tr!("window-title"))
         .size(saved.window_width, saved.window_height)
         .min_size(360, 294)
         .maximized(saved.window_maximized)
