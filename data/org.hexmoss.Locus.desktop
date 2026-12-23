@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name[ru]=Locus
-Name[uk]=Locus
-Name=Locus
+Name[ru]=Системный монитор
+Name[uk]=Системний монітор
+Name=System Monitor
 GenericName[ru]=Системный монитор
 GenericName[uk]=Системний монітор
 GenericName=System Monitor
@@ -14,6 +14,6 @@ Terminal=false
 Type=Application
 Categories=System;Monitor;
 StartupNotify=true
-Keywords[ru]=process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процесс;задача;диспетчер;завершить;процессор;память;подкачка;сеть;диск;нагрузка;
-Keywords[uk]=process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процес;завдання;диспетчер;завершити;процесор;пам’ять;підкачка;мережа;диск;навантаження;
-Keywords=process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;
+Keywords[ru]=Locus;process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процесс;задача;диспетчер;завершить;процессор;память;подкачка;сеть;диск;нагрузка;
+Keywords[uk]=Locus;process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;процес;завдання;диспетчер;завершити;процесор;пам’ять;підкачка;мережа;диск;навантаження;
+Keywords=Locus;process;task;manager;kill;cpu;processor;memory;ram;swap;network;disk;usage;

@@ -2,6 +2,7 @@
 
 translator-credits = translator-credits
 about-summary = Watch resources and end processes
+window-title = System Monitor
 
 shortcuts-navigation = Navigation
 shortcuts-switch-pages = Switch Pages

@@ -2,6 +2,7 @@
 
 translator-credits = sachesi
 about-summary = Следите за ресурсами и завершайте процессы
+window-title = Системный монитор
 
 shortcuts-navigation = Навигация
 shortcuts-switch-pages = Переключение страниц

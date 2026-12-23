@@ -1524,7 +1524,7 @@ impl App for LocusApp {
         };
 
         let mut body = Body::sidebar(side, page)
-            .window_title("Locus")
+            .window_title(tr!("window-title"))
             .sidebar_width(256.0, 296.0)
             .info(info_panel)
             .info_width(360.0, 400.0)
