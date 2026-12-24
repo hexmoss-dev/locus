@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.0" date="2026-12-24">
+      <description>
+        <p>System Monitor moves settings writes and startup I/O off the UI thread, renders chart guides as quads with decimated polylines, reuses systemd bus connections, switches to org.hexmoss.Locus with the localized System Monitor name, and builds against meridian-toolkit 0.8.1.</p>
+        <p xml:lang="uk">Системний монітор переносить запис налаштувань і початкове введення-виведення поза потік інтерфейсу, малює напрямні графіків прямокутниками зі спрощеними ламаними, повторно використовує з'єднання шини systemd, переходить на org.hexmoss.Locus із локалізованою назвою «Системний монітор» і збирається з meridian-toolkit 0.8.1.</p>
+        <p xml:lang="ru">Системный монитор переносит запись настроек и стартовый ввод-вывод за пределы потока интерфейса, рисует направляющие графиков прямоугольниками с прореженными ломаными, повторно использует соединения шины systemd, переходит на org.hexmoss.Locus с локализованным названием «Системный монитор» и собирается с meridian-toolkit 0.8.1.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-22">
       <description>
         <p>The Apps tab filters to running desktop applications, the process tree expands its hierarchy by default, toolbar toggles show active state with flat row removal buttons, the application icon uses sculpted satin styling, and the Russian catalog translates the process nice detail label on meridian-toolkit 0.7.0.</p>

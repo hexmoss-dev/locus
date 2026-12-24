@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.4.0
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,11 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Thu Dec 24 2026 sachesi <xsachesi@pm.me> - 0.5.0-1
+- Move settings writes and startup I/O off the UI thread, reuse systemd bus connections, and cut table and chart overhead
+- Switch application ID to org.hexmoss.Locus and show the localized System Monitor name
+- Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.8.1
+
 * Tue Dec 22 2026 sachesi <xsachesi@pm.me> - 0.4.0-1
 - Filter Apps tab to desktop applications, expand Tree by default, and adopt satin icon
 - Release 0.4.0 against meridian-toolkit 0.7.0 crates
