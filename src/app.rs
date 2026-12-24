@@ -1441,6 +1441,8 @@ impl App for LocusApp {
             0.0
         };
         let content_width = (win_w - docked_side - docked_info).max(320.0);
+        let top_clearance = meridian_toolkit::toolbar_height(cx.style().corner_scale);
+        let bottom_clearance = cx.bottom_clearance();
 
         let history = self.history.borrow();
         let perf_ctx = performance::PerformanceContext {
@@ -1464,6 +1466,8 @@ impl App for LocusApp {
                 selected: self.selected_process.as_ref(),
                 content_width,
                 narrow,
+                top_clearance,
+                bottom_clearance,
                 style: cx.style(),
             }),
             PageId::Services => services::page(services::ServicesProps {
@@ -1479,6 +1483,8 @@ impl App for LocusApp {
                 error: self.services_error.as_deref(),
                 content_width,
                 narrow,
+                top_clearance,
+                bottom_clearance,
             }),
             PageId::Startup => startup::page(startup::StartupProps {
                 entries: &self.startup_entries,
@@ -1522,6 +1528,7 @@ impl App for LocusApp {
         let mut body = Body::sidebar(side, page)
             .window_title(tr!("window-title"))
             .sidebar_width(256.0, 296.0)
+            .sidebar_proportional()
             .info(info_panel)
             .info_width(360.0, 400.0)
             .info_open(self.details_open, Message::ToggleDetails)
@@ -2211,6 +2218,116 @@ mod tests {
         assert_eq!(
             driver.with(|app| app.current_interval()),
             Duration::from_secs(1)
+        );
+    }
+
+    #[test]
+    fn processes_and_services_use_unified_table_header_band_under_toolbar() {
+        let mut driver = AppDriver::with_size(1000.0, 520.0, |sender| {
+            LocusApp::new_with_writer(
+                sender,
+                Settings {
+                    arrangement: ProcessArrangement::All,
+                    ..Settings::default()
+                },
+                SettingsWriter::with_path(None, Duration::from_secs(1)),
+            )
+        });
+        driver.run_until("initial snapshot", |d| {
+            d.with(|app| !app.processes.is_empty() && !app.sampling_busy)
+        });
+        let samples = (1..=25)
+            .map(|pid| ProcessSample {
+                pid,
+                ppid: 1,
+                start_time: 100,
+                app: None,
+                name: Arc::from(format!("proc-{pid:02}")),
+                command: Arc::from(format!("proc-{pid:02}")),
+                uid: 1000,
+                user: Arc::from("alice"),
+                cpu: f64::from(26 - pid),
+                memory: 1024,
+                disk: None,
+                gpu: None,
+                stopped: false,
+            })
+            .collect();
+        driver.send(Message::SnapshotArrived(Box::new(Snapshot {
+            system: System::default(),
+            processes: Some(samples),
+            unmeasured: false,
+        })));
+
+        assert!(
+            driver
+                .drawn_background_of_key("table-header-backdrop")
+                .is_none(),
+            "unscrolled processes table must not show header backdrop"
+        );
+        assert!(
+            driver
+                .drawn_background_of_key("scrolled-header-band")
+                .is_none()
+        );
+
+        let first_name = driver.with(|app| app.process_rows[0].name.to_string());
+        driver.scroll_in(&first_name, 120.0);
+        assert!(
+            driver
+                .drawn_background_of_key("scrolled-header-band")
+                .is_none(),
+            "scrolled processes table must suppress middle toolbar hairline"
+        );
+        assert!(
+            driver
+                .drawn_background_of_key("table-header-backdrop")
+                .is_some(),
+            "scrolled processes table must mount unified table-header-backdrop"
+        );
+
+        driver.shortcut("<Control>f");
+        assert!(
+            driver
+                .drawn_background_of_key("table-header-backdrop")
+                .is_none(),
+            "opening search bar must stack table below search without header backdrop"
+        );
+        driver.shortcut("<Control>f");
+
+        // Services page uses the same unified table header band under the floating toolbar.
+        driver.send(Message::ServicesLoaded(
+            ServiceScope::System,
+            Ok((0..25)
+                .map(|i| crate::state::ServiceRow {
+                    state: crate::systemd::ServiceState {
+                        name: format!("svc-{i:02}.service"),
+                        description: format!("Service {i}"),
+                        active: "active".to_owned(),
+                        sub: "running".to_owned(),
+                        file_state: "enabled".to_owned(),
+                    },
+                    memory: 0,
+                })
+                .collect()),
+        ));
+        driver.send(Message::SelectPage(PageId::Services));
+        assert!(
+            driver
+                .drawn_background_of_key("table-header-backdrop")
+                .is_none()
+        );
+        driver.scroll_in("svc-00.service", 120.0);
+        assert!(
+            driver
+                .drawn_background_of_key("scrolled-header-band")
+                .is_none()
+        );
+        assert!(
+            driver
+                .drawn_background_of_key("table-header-backdrop")
+                .is_some(),
+            "scrolled services table must mount unified table-header-backdrop"
         );
     }
 

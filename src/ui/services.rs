@@ -9,9 +9,10 @@ use crate::state::{
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope};
 use crate::tr;
 use meridian_toolkit::{
-    Align, BadgeKind, Font, MenuItem, Page, Sorted, TableColumn, View, WidgetAccess, WidgetInput,
-    WidgetLayout, WidgetLook, badge, banner, button, capsule, column, dropdown, empty_state,
-    icon_button, label, menu, search_bar, search_entry, style::DIM, table, view_switcher,
+    Align, BadgeKind, Font, Insets, MenuItem, Page, Sorted, TableColumn, View, Widget,
+    WidgetAccess, WidgetInput, WidgetLayout, WidgetLook, badge, banner, button, capsule, column,
+    dropdown, empty_state, icon_button, label, menu, search_bar, search_entry, style::DIM, table,
+    view_switcher,
 };
 use std::rc::Rc;
 
@@ -28,6 +29,8 @@ pub struct ServicesProps<'a> {
     pub error: Option<&'a str>,
     pub content_width: f32,
     pub narrow: bool,
+    pub top_clearance: f32,
+    pub bottom_clearance: f32,
 }
 
 pub fn filter_and_sort(
@@ -73,14 +76,86 @@ pub fn filter_and_sort(
 }
 
 pub fn page(props: ServicesProps<'_>) -> Page<Message> {
+    let pinned_block = build_pinned_block(&props);
+    let has_pinned = pinned_block.is_some();
+    let table_top = if has_pinned { 0.0 } else { props.top_clearance };
+    let body = build_body(&props, table_top);
+    let content: View<Message> = column![..pinned_block, body.expand()].expand().into();
+
+    let mut page = Page::new(content)
+        .under_toolbar()
+        .key("services")
+        .title(tr!("page-services"));
+    if has_pinned {
+        page = page.scrolled_past_top(false);
+    }
+    attach_controls(page, &props)
+}
+
+fn build_pinned_block(props: &ServicesProps<'_>) -> Option<View<Message>> {
     let failed = props
         .all_rows
         .iter()
         .filter(|r| r.state.active == "failed")
         .count();
+    let mut items: Vec<View<Message>> = Vec::new();
+    if failed > 0 && props.filter != ServiceFilter::Failed {
+        let msg = tr!("services-failed", count = failed);
+        items.push(
+            banner(msg)
+                .action(
+                    tr!("services-show-failed"),
+                    Message::SetServiceFilter(ServiceFilter::Failed),
+                )
+                .into(),
+        );
+    }
+    if props.search_open {
+        let field = search_entry(
+            props.search_query,
+            tr!("services-search-placeholder"),
+            Message::ServiceSearchChanged,
+        )
+        .autofocus();
+        items.push(search_bar(true, field));
+    }
+    (!items.is_empty()).then(|| {
+        column(items)
+            .margin(Insets {
+                top: props.top_clearance,
+                ..Insets::default()
+            })
+            .into()
+    })
+}
 
+fn build_body(props: &ServicesProps<'_>, table_top: f32) -> View<Message> {
+    let empty_margin = Insets {
+        top: table_top,
+        bottom: props.bottom_clearance,
+        ..Insets::default()
+    };
+    if let Some(err) = props.error {
+        empty_state("dialog-error-symbolic", tr!("services-unavailable"))
+            .description(err.to_owned())
+            .margin(empty_margin)
+            .into()
+    } else if props.loading && props.all_rows.is_empty() {
+        empty_state("system-run-symbolic", tr!("services-loading"))
+            .margin(empty_margin)
+            .into()
+    } else if props.visible_rows.is_empty() {
+        empty_state("system-search-symbolic", tr!("services-no-match-title"))
+            .description(tr!("services-no-match-desc"))
+            .margin(empty_margin)
+            .into()
+    } else {
+        build_table(props, table_top)
+    }
+}
+
+fn attach_controls(mut page: Page<Message>, props: &ServicesProps<'_>) -> Page<Message> {
     let scope_idx = usize::from(props.scope == ServiceScope::User);
-
     let filter_choices = vec![
         tr!("filter-all"),
         tr!("status-running"),
@@ -102,30 +177,9 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
         })
     })
     .flat();
-
     let search_btn = icon_button("system-search-symbolic", tr!("search"))
         .active(props.search_open)
         .on_press(Message::ToggleServiceSearch);
-
-    let content: View<Message> = if let Some(err) = props.error {
-        empty_state("dialog-error-symbolic", tr!("services-unavailable"))
-            .description(err.to_owned())
-            .into()
-    } else if props.loading && props.all_rows.is_empty() {
-        empty_state("system-run-symbolic", tr!("services-loading")).into()
-    } else if props.visible_rows.is_empty() {
-        empty_state("system-search-symbolic", tr!("services-no-match-title"))
-            .description(tr!("services-no-match-desc"))
-            .into()
-    } else {
-        build_table(&props)
-    };
-
-    let mut page = Page::new(content)
-        .key("services")
-        .title(tr!("page-services"));
-
-    let mut pinned_items: Vec<View<Message>> = Vec::new();
     if props.narrow {
         let switcher = view_switcher(
             [tr!("nav-system"), tr!("scope-user")],
@@ -138,58 +192,32 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
                 })
             },
         );
-        page = page
+        return page
             .bottom_bar(
                 meridian_toolkit::row![switcher, capsule([filter_dd])]
                     .spacing(8.0)
                     .align(Align::Center, Align::Center),
             )
             .action(search_btn);
-    } else {
-        for (idx, (name, sc)) in [
-            (tr!("nav-system"), ServiceScope::System),
-            (tr!("scope-user"), ServiceScope::User),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            page = page.leading(
-                button(name)
-                    .small()
-                    .active(idx == scope_idx)
-                    .on_press(Message::SetServiceScope(sc)),
-            );
-        }
-        page = page.action(filter_dd).action(search_btn);
     }
-    if failed > 0 && props.filter != ServiceFilter::Failed {
-        let msg = tr!("services-failed", count = failed);
-        pinned_items.push(
-            banner(msg)
-                .action(
-                    tr!("services-show-failed"),
-                    Message::SetServiceFilter(ServiceFilter::Failed),
-                )
-                .into(),
+    for (idx, (name, sc)) in [
+        (tr!("nav-system"), ServiceScope::System),
+        (tr!("scope-user"), ServiceScope::User),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        page = page.leading(
+            button(name)
+                .small()
+                .active(idx == scope_idx)
+                .on_press(Message::SetServiceScope(sc)),
         );
     }
-    if props.search_open {
-        let field = search_entry(
-            props.search_query,
-            tr!("services-search-placeholder"),
-            Message::ServiceSearchChanged,
-        )
-        .autofocus();
-        pinned_items.push(search_bar(true, field));
-    }
-    if !pinned_items.is_empty() {
-        page = page.pinned(column(pinned_items));
-    }
-
-    page
+    page.action(filter_dd).action(search_btn)
 }
 
-fn build_table(props: &ServicesProps<'_>) -> View<Message> {
+fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
     let mut col_kinds = vec![ServiceSortColumn::Name, ServiceSortColumn::State];
     let mut columns = vec![
         TableColumn::new(tr!("column-service")).fill(),
@@ -299,6 +327,9 @@ fn build_table(props: &ServicesProps<'_>) -> View<Message> {
     })
     .row_selected(move |idx| selected_idx == Some(idx))
     .washed()
+    .top_clearance(top_clearance)
+    .scroll_insets(0.0, props.bottom_clearance)
+    .key("services-table")
     .on_press(|idx, _| Message::ServiceRowPressed(idx))
     .on_step(selected_idx, |idx, _| Message::ServiceRowStepped(idx))
     .each_row(move |idx, row_view| {

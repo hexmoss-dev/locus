@@ -8,7 +8,7 @@ use crate::state::{Message, ProcessRow, ProcessRowKey, ProcessSort, ProcessSortC
 use crate::tr;
 use crate::ui::widgets::{app_icon, heat_cell};
 use meridian_toolkit::{
-    Align, Font, MenuItem, Page, Sorted, TableColumn, TreeRow, View, Widget, WidgetAccess,
+    Align, Font, Insets, MenuItem, Page, Sorted, TableColumn, TreeRow, View, Widget, WidgetAccess,
     WidgetInput, WidgetLayout, WidgetLook, button, column, empty_state, icon_button, label, menu,
     row, search_bar, search_entry,
     style::{DIM, Style},
@@ -30,6 +30,8 @@ pub struct ProcessesProps<'a> {
     pub selected: Option<&'a ProcessRowKey>,
     pub content_width: f32,
     pub narrow: bool,
+    pub top_clearance: f32,
+    pub bottom_clearance: f32,
     pub style: &'a Style,
 }
 
@@ -39,42 +41,80 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
         ProcessArrangement::Tree => 1,
         ProcessArrangement::All => 2,
     };
-
+    let table_top = if props.search_open {
+        0.0
+    } else {
+        props.top_clearance
+    };
+    let body = build_body(&props, table_top);
+    let pinned_search = props.search_open.then(|| build_pinned_search(&props));
+    let content: View<Message> = column![..pinned_search, body.expand()].expand().into();
     let search_btn = icon_button("system-search-symbolic", tr!("search"))
         .active(props.search_open)
         .on_press(Message::ToggleProcessSearch);
-
-    let content: View<Message> = if props.rows.is_empty() {
-        let (icon, title, desc) = if !props.search_query.trim().is_empty() {
-            (
-                "system-search-symbolic",
-                tr!("processes-no-match-title"),
-                tr!("processes-no-match-desc"),
-            )
-        } else if props.has_processes && props.arrangement == ProcessArrangement::Apps {
-            (
-                "application-x-executable-symbolic",
-                tr!("processes-no-apps-title"),
-                tr!("processes-no-apps-desc"),
-            )
-        } else {
-            (
-                "system-search-symbolic",
-                tr!("processes-empty-title"),
-                tr!("processes-empty-desc"),
-            )
-        };
-        empty_state(icon, title).description(desc).into()
-    } else {
-        build_table(&props)
-    };
-
     let mut page = Page::new(content)
+        .under_toolbar()
         .key("processes")
         .title(tr!("page-processes"))
         .action(search_btn);
+    if props.search_open {
+        page = page.scrolled_past_top(false);
+    }
+    attach_arrangement_controls(page, props.narrow, arr_index)
+}
 
-    if props.narrow {
+fn build_body(props: &ProcessesProps<'_>, table_top: f32) -> View<Message> {
+    if !props.rows.is_empty() {
+        return build_table(props, table_top);
+    }
+    let (icon, title, desc) = if !props.search_query.trim().is_empty() {
+        (
+            "system-search-symbolic",
+            tr!("processes-no-match-title"),
+            tr!("processes-no-match-desc"),
+        )
+    } else if props.has_processes && props.arrangement == ProcessArrangement::Apps {
+        (
+            "application-x-executable-symbolic",
+            tr!("processes-no-apps-title"),
+            tr!("processes-no-apps-desc"),
+        )
+    } else {
+        (
+            "system-search-symbolic",
+            tr!("processes-empty-title"),
+            tr!("processes-empty-desc"),
+        )
+    };
+    empty_state(icon, title)
+        .description(desc)
+        .margin(Insets {
+            top: table_top,
+            bottom: props.bottom_clearance,
+            ..Insets::default()
+        })
+        .into()
+}
+
+fn build_pinned_search(props: &ProcessesProps<'_>) -> View<Message> {
+    let field = search_entry(
+        props.search_query,
+        tr!("processes-search-placeholder"),
+        Message::ProcessSearchChanged,
+    )
+    .autofocus();
+    search_bar(true, field).margin(Insets {
+        top: props.top_clearance,
+        ..Insets::default()
+    })
+}
+
+fn attach_arrangement_controls(
+    mut page: Page<Message>,
+    narrow: bool,
+    arr_index: usize,
+) -> Page<Message> {
+    if narrow {
         let switcher = view_switcher(
             [
                 tr!("arrangement-apps"),
@@ -88,35 +128,23 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
                 _ => Message::SetArrangement(ProcessArrangement::Apps),
             },
         );
-        page = page.bottom_bar(switcher);
-    } else {
-        for (idx, (name, arr)) in [
-            (tr!("arrangement-apps"), ProcessArrangement::Apps),
-            (tr!("arrangement-tree"), ProcessArrangement::Tree),
-            (tr!("filter-all"), ProcessArrangement::All),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            page = page.leading(
-                button(name)
-                    .small()
-                    .active(idx == arr_index)
-                    .on_press(Message::SetArrangement(arr)),
-            );
-        }
+        return page.bottom_bar(switcher);
     }
-
-    if props.search_open {
-        let field = search_entry(
-            props.search_query,
-            tr!("processes-search-placeholder"),
-            Message::ProcessSearchChanged,
-        )
-        .autofocus();
-        page = page.pinned(search_bar(true, field));
+    for (idx, (name, arr)) in [
+        (tr!("arrangement-apps"), ProcessArrangement::Apps),
+        (tr!("arrangement-tree"), ProcessArrangement::Tree),
+        (tr!("filter-all"), ProcessArrangement::All),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        page = page.leading(
+            button(name)
+                .small()
+                .active(idx == arr_index)
+                .on_press(Message::SetArrangement(arr)),
+        );
     }
-
     page
 }
 
@@ -153,7 +181,7 @@ fn visible_columns(content_width: f32, has_gpu: bool) -> Vec<ProcessSortColumn> 
     cols
 }
 
-fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
+fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> {
     let mem_total = props.system.memory.total.max(1);
     let has_gpu = !props.system.gpus.is_empty();
     let col_kinds = visible_columns(props.content_width, has_gpu);
@@ -289,6 +317,8 @@ fn build_table(props: &ProcessesProps<'_>) -> View<Message> {
     })
     .row_selected(move |idx| selected_index == Some(idx))
     .washed()
+    .top_clearance(top_clearance)
+    .scroll_insets(0.0, props.bottom_clearance)
     .on_press(|idx, _| Message::ProcessRowPressed(idx))
     .on_step(selected_index, |idx, _| Message::ProcessRowStepped(idx))
     .each_row(move |idx, row_view| {
