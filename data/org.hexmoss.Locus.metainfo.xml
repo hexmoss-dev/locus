@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.1" date="2026-12-24">
+      <description>
+        <p>Process and service tables scroll beneath a unified frosted header band covering the floating toolbar and column headers, the sidebar and details panels keep their content visible during closing slides, and System Monitor builds against meridian-toolkit 0.8.2.</p>
+        <p xml:lang="uk">Таблиці процесів і служб прокручуються під єдиною матовою смугою заголовка, що об'єднує плаваючу панель інструментів і заголовки стовпців, бічна панель і панель деталей зберігають вміст під час анімації закриття, а Системний монітор збирається з meridian-toolkit 0.8.2.</p>
+        <p xml:lang="ru">Таблицы процессов и служб прокручиваются под единой матовой полосой заголовка, объединяющей плавающую панель инструментов и заголовки столбцов, боковая панель и панель подробностей сохраняют содержимое во время анимации закрытия, а Системный монитор собирается с meridian-toolkit 0.8.2.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-24">
       <description>
         <p>System Monitor moves settings writes and startup I/O off the UI thread, renders chart guides as quads with decimated polylines, reuses systemd bus connections, switches to org.hexmoss.Locus with the localized System Monitor name, and builds against meridian-toolkit 0.8.1.</p>
