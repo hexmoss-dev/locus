@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.2" date="2026-12-24">
+      <description>
+        <p>System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.8.3.</p>
+        <p xml:lang="uk">Системний монітор збирається з meridian-toolkit, meridian-desktop та meridian-i18n 0.8.3.</p>
+        <p xml:lang="ru">Системный монитор собирается с meridian-toolkit, meridian-desktop и meridian-i18n 0.8.3.</p>
+      </description>
+    </release>
     <release version="0.5.1" date="2026-12-24">
       <description>
         <p>Process and service tables scroll beneath a unified frosted header band covering the floating toolbar and column headers, the sidebar and details panels keep their content visible during closing slides, and System Monitor builds against meridian-toolkit 0.8.2.</p>
