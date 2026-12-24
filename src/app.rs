@@ -1493,35 +1493,31 @@ impl App for LocusApp {
             PageId::Gpu(slot) => performance::gpu_page(&perf_ctx, slot, &self.processes),
         };
 
-        let info_panel = if self.details_open {
-            let proc_det = self
-                .process_details_cache
-                .as_ref()
-                .filter(|(k, _)| self.selected_process.as_ref() == Some(k))
-                .map(|(_, d)| d);
-            let svc_det = self
-                .service_details_cache
-                .as_ref()
-                .filter(|(u, _)| self.selected_service.as_deref() == Some(u.as_str()))
-                .map(|(_, d)| d);
+        let proc_det = self
+            .process_details_cache
+            .as_ref()
+            .filter(|(k, _)| self.selected_process.as_ref() == Some(k))
+            .map(|(_, d)| d);
+        let svc_det = self
+            .service_details_cache
+            .as_ref()
+            .filter(|(u, _)| self.selected_service.as_deref() == Some(u.as_str()))
+            .map(|(_, d)| d);
 
-            details::view(details::DetailsProps {
-                active_page: &self.active_page,
-                selected_process: self.selected_process_row(),
-                process_details: proc_det,
-                details_tab: self.details_tab,
-                selected_service: self.selected_service_row(),
-                service_scope: self.service_scope,
-                service_details: svc_det,
-                service_log: &self.service_log_snippet,
-                history: &history,
-                range: self.settings.graph_range,
-                interval_secs,
-                palette: &palette,
-            })
-        } else {
-            meridian_toolkit::empty()
-        };
+        let info_panel = details::view(details::DetailsProps {
+            active_page: &self.active_page,
+            selected_process: self.selected_process_row(),
+            process_details: proc_det,
+            details_tab: self.details_tab,
+            selected_service: self.selected_service_row(),
+            service_scope: self.service_scope,
+            service_details: svc_det,
+            service_log: &self.service_log_snippet,
+            history: &history,
+            range: self.settings.graph_range,
+            interval_secs,
+            palette: &palette,
+        });
 
         let mut body = Body::sidebar(side, page)
             .window_title(tr!("window-title"))
