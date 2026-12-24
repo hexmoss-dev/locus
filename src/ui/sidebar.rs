@@ -10,67 +10,35 @@ use crate::ui::palette::Palette;
 use meridian_toolkit::canvas::Color;
 use meridian_toolkit::{
     Align, Density, Font, Insets, Paint, Spring, View, WidgetInput, WidgetLayout, WidgetLook,
-    WidgetMotion, column, empty, label, memo, row, sidebar, sidebar_item, sidebar_title,
+    WidgetMotion, column, label, memo, row, sidebar, sidebar_item, sidebar_title,
     style::{DIM, Scheme},
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 
-enum SidebarMemo {
-    Closed,
-    Open {
-        sample_gen: u64,
-        active: PageId,
-        range: GraphRange,
-        interval_secs: u32,
-        systemd_available: bool,
-        binary_units: bool,
-        scheme: Scheme,
-        density: Density,
-        system: Rc<System>,
-        history: Rc<RefCell<History>>,
-    },
+struct SidebarMemo {
+    sample_gen: u64,
+    active: PageId,
+    range: GraphRange,
+    interval_secs: u32,
+    systemd_available: bool,
+    binary_units: bool,
+    scheme: Scheme,
+    density: Density,
+    system: Rc<System>,
+    history: Rc<RefCell<History>>,
 }
 
 impl PartialEq for SidebarMemo {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Closed, Self::Closed) => true,
-            (
-                Self::Open {
-                    sample_gen: a_gen,
-                    active: a_active,
-                    range: a_range,
-                    interval_secs: a_int,
-                    systemd_available: a_sysd,
-                    binary_units: a_bin,
-                    scheme: a_scheme,
-                    density: a_density,
-                    ..
-                },
-                Self::Open {
-                    sample_gen: b_gen,
-                    active: b_active,
-                    range: b_range,
-                    interval_secs: b_int,
-                    systemd_available: b_sysd,
-                    binary_units: b_bin,
-                    scheme: b_scheme,
-                    density: b_density,
-                    ..
-                },
-            ) => {
-                a_gen == b_gen
-                    && a_active == b_active
-                    && a_range == b_range
-                    && a_int == b_int
-                    && a_sysd == b_sysd
-                    && a_bin == b_bin
-                    && a_scheme == b_scheme
-                    && a_density == b_density
-            }
-            _ => false,
-        }
+        self.sample_gen == other.sample_gen
+            && self.active == other.active
+            && self.range == other.range
+            && self.interval_secs == other.interval_secs
+            && self.systemd_available == other.systemd_available
+            && self.binary_units == other.binary_units
+            && self.scheme == other.scheme
+            && self.density == other.density
     }
 }
 
@@ -89,51 +57,45 @@ pub struct SidebarProps<'a> {
 }
 
 pub fn view(props: SidebarProps<'_>) -> View<Message> {
-    let key = if props.open {
-        SidebarMemo::Open {
-            sample_gen: props.sample_gen,
-            active: props.active.clone(),
-            range: props.range,
-            interval_secs: props.interval_secs,
-            systemd_available: props.systemd_available,
-            binary_units: props.binary_units,
-            scheme: props.scheme,
-            density: props.density,
-            system: Rc::clone(props.system),
-            history: Rc::clone(props.history),
-        }
-    } else {
-        SidebarMemo::Closed
+    // Freeze telemetry generation while closed so closing slide keeps rendered content
+    // without rebuilding on background ticks while hidden.
+    let key = SidebarMemo {
+        sample_gen: if props.open { props.sample_gen } else { 0 },
+        active: props.active.clone(),
+        range: props.range,
+        interval_secs: props.interval_secs,
+        systemd_available: props.systemd_available,
+        binary_units: props.binary_units,
+        scheme: props.scheme,
+        density: props.density,
+        system: Rc::clone(props.system),
+        history: Rc::clone(props.history),
     };
     memo(key, build_memo)
 }
 
 fn build_memo(key: &SidebarMemo) -> View<Message> {
-    match key {
-        SidebarMemo::Closed => empty(),
-        SidebarMemo::Open {
-            active,
-            range,
-            interval_secs,
-            systemd_available,
-            scheme,
-            system,
-            history,
-            ..
-        } => {
-            let palette = Palette::for_scheme(*scheme);
-            let history = history.borrow();
-            build_sidebar(
-                system,
-                &history,
-                active,
-                *range,
-                *interval_secs,
-                *systemd_available,
-                &palette,
-            )
-        }
-    }
+    let SidebarMemo {
+        active,
+        range,
+        interval_secs,
+        systemd_available,
+        scheme,
+        system,
+        history,
+        ..
+    } = key;
+    let palette = Palette::for_scheme(*scheme);
+    let history = history.borrow();
+    build_sidebar(
+        system,
+        &history,
+        active,
+        *range,
+        *interval_secs,
+        *systemd_available,
+        &palette,
+    )
 }
 
 fn build_sidebar(
@@ -427,7 +389,7 @@ mod tests {
     fn sidebar_memo_invalidates_when_density_changes() {
         let system = Rc::new(System::default());
         let history = Rc::new(RefCell::new(History::default()));
-        let make = |density| SidebarMemo::Open {
+        let make = |density| SidebarMemo {
             sample_gen: 1,
             active: PageId::Processes,
             range: GraphRange::OneMinute,
