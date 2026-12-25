@@ -6,9 +6,18 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::path::Path;
 
 /// How many files and threads are listed at most, as a browser can have thousands.
 pub const LISTED: usize = 200;
+
+/// Caps scanned `/proc/<pid>/task` entries per refresh so thread-heavy process groups
+/// cannot stall the details worker before truncating to [`LISTED`].
+pub const MAX_SCANNED_THREADS: usize = 4_096;
+
+/// Caps scanned `/proc/<pid>/fd` entries per refresh so processes with high `RLIMIT_NOFILE`
+/// cannot stall the details worker.
+pub const MAX_SCANNED_FDS: usize = 4_096;
 
 const SCHED_IDLE: u32 = 5;
 
@@ -125,8 +134,12 @@ fn read_overview(
 
 fn read_threads(pids: &[(u32, u64)], details: &mut Details) {
     let mut threads = Vec::new();
+    let mut remaining = MAX_SCANNED_THREADS;
     for &(pid, _) in pids {
-        add_threads(pid, &mut threads);
+        if remaining == 0 {
+            break;
+        }
+        add_threads(pid, &mut remaining, &mut threads);
     }
     threads.sort_by_key(|thread: &ThreadInfo| std::cmp::Reverse(thread.ticks));
     threads.truncate(LISTED);
@@ -135,25 +148,33 @@ fn read_threads(pids: &[(u32, u64)], details: &mut Details) {
 
 fn read_files(pids: &[(u32, u64)], details: &mut Details) {
     let mut files = Vec::new();
+    let mut seen_paths = HashSet::new();
+    let mut remaining = MAX_SCANNED_FDS;
     let mut readable = false;
     for &(pid, _) in pids {
-        readable |= add_files(pid, &mut files).is_ok();
+        if remaining == 0 {
+            break;
+        }
+        readable |= add_files(pid, &mut remaining, &mut seen_paths, &mut files).is_ok();
     }
     if !readable {
         details.files = Loaded::Denied;
         return;
     }
     files.sort_by(|a: &OpenFile, b: &OpenFile| a.path.cmp(&b.path));
-    files.dedup();
     files.truncate(LISTED);
     details.files = Loaded::Ready(files);
 }
 
 fn read_network(pids: &[(u32, u64)], first: u32, details: &mut Details) {
     let mut inodes = HashSet::new();
+    let mut remaining = MAX_SCANNED_FDS;
     let mut readable = false;
     for &(pid, _) in pids {
-        readable |= add_socket_inodes(pid, &mut inodes).is_ok();
+        if remaining == 0 {
+            break;
+        }
+        readable |= add_socket_inodes(pid, &mut remaining, &mut inodes).is_ok();
     }
     if !readable {
         details.sockets = Loaded::Denied;
@@ -190,11 +211,20 @@ fn unit_of_cgroup(text: &str) -> Option<&str> {
         .find(|part| part.ends_with(".service") || part.ends_with(".scope"))
 }
 
-fn add_threads(pid: u32, threads: &mut Vec<ThreadInfo>) {
-    let Ok(tasks) = fs::read_dir(format!("/proc/{pid}/task")) else {
+fn add_threads(pid: u32, remaining: &mut usize, threads: &mut Vec<ThreadInfo>) {
+    let task_dir = format!("/proc/{pid}/task");
+    add_threads_from(Path::new(&task_dir), remaining, threads);
+}
+
+fn add_threads_from(task_dir: &Path, remaining: &mut usize, threads: &mut Vec<ThreadInfo>) {
+    let Ok(tasks) = fs::read_dir(task_dir) else {
         return;
     };
     for task in tasks.flatten() {
+        if *remaining == 0 {
+            break;
+        }
+        *remaining -= 1;
         let Some(id) = task.file_name().to_str().and_then(|id| id.parse().ok()) else {
             continue;
         };
@@ -213,31 +243,70 @@ fn add_threads(pid: u32, threads: &mut Vec<ThreadInfo>) {
 }
 
 /// Adds the regular/path files `pid` has open.
-fn add_files(pid: u32, files: &mut Vec<OpenFile>) -> io::Result<()> {
-    for entry in fs::read_dir(format!("/proc/{pid}/fd"))?.flatten() {
+fn add_files(
+    pid: u32,
+    remaining: &mut usize,
+    seen_paths: &mut HashSet<String>,
+    files: &mut Vec<OpenFile>,
+) -> io::Result<()> {
+    let fd_dir = format!("/proc/{pid}/fd");
+    let fdinfo_dir = format!("/proc/{pid}/fdinfo");
+    add_files_from(
+        Path::new(&fd_dir),
+        Path::new(&fdinfo_dir),
+        remaining,
+        seen_paths,
+        files,
+    )
+}
+
+fn add_files_from(
+    fd_dir: &Path,
+    fdinfo_dir: &Path,
+    remaining: &mut usize,
+    seen_paths: &mut HashSet<String>,
+    files: &mut Vec<OpenFile>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(fd_dir)?.flatten() {
+        if *remaining == 0 {
+            break;
+        }
+        *remaining -= 1;
         let Ok(target) = fs::read_link(entry.path()) else {
             continue;
         };
         let target = target.to_string_lossy();
-        if target.starts_with('/') {
-            let info = format!("/proc/{pid}/fdinfo/{}", entry.file_name().to_string_lossy());
-            let mode = fs::read_to_string(info)
-                .ok()
-                .as_deref()
-                .and_then(procfs::parse_fd_mode)
-                .unwrap_or(0);
-            files.push(OpenFile {
-                path: target.into_owned(),
-                mode,
-            });
+        if !target.starts_with('/') || seen_paths.contains(target.as_ref()) {
+            continue;
         }
+        let path = target.into_owned();
+        seen_paths.insert(path.clone());
+        let mode = fs::read_to_string(fdinfo_dir.join(entry.file_name()))
+            .ok()
+            .as_deref()
+            .and_then(procfs::parse_fd_mode)
+            .unwrap_or(0);
+        files.push(OpenFile { path, mode });
     }
     Ok(())
 }
 
 /// Collects the socket inodes `pid` has open without touching `/proc/{pid}/fdinfo`.
-fn add_socket_inodes(pid: u32, inodes: &mut HashSet<u64>) -> io::Result<()> {
-    for entry in fs::read_dir(format!("/proc/{pid}/fd"))?.flatten() {
+fn add_socket_inodes(pid: u32, remaining: &mut usize, inodes: &mut HashSet<u64>) -> io::Result<()> {
+    let fd_dir = format!("/proc/{pid}/fd");
+    add_socket_inodes_from(Path::new(&fd_dir), remaining, inodes)
+}
+
+fn add_socket_inodes_from(
+    fd_dir: &Path,
+    remaining: &mut usize,
+    inodes: &mut HashSet<u64>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(fd_dir)?.flatten() {
+        if *remaining == 0 {
+            break;
+        }
+        *remaining -= 1;
         let Ok(target) = fs::read_link(entry.path()) else {
             continue;
         };
