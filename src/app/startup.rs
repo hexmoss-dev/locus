@@ -68,26 +68,7 @@ impl LocusApp {
                 self.confirm = Some(ConfirmAction::RemoveStartup(entry));
                 true
             }
-            Message::OpenAddAppDialog => {
-                self.add_app_query.clear();
-                self.add_app_open = true;
-                #[cfg(feature = "demo")]
-                if self.is_demo() {
-                    let existing: HashSet<&str> =
-                        self.startup_entries.iter().map(|e| e.id.as_str()).collect();
-                    self.installed_apps = crate::demo::addable_apps(&existing);
-                    self.add_app_loading = false;
-                    return true;
-                }
-                let existing: HashSet<String> =
-                    self.startup_entries.iter().map(|e| e.id.clone()).collect();
-                self.installed_apps.clear();
-                self.add_app_loading = true;
-                self.add_app_task = Some(self.sender.spawn_blocking(move || {
-                    Message::InstalledAppsLoaded(Self::collect_installed_apps(&existing))
-                }));
-                true
-            }
+            Message::OpenAddAppDialog => self.open_add_app_dialog(),
             Message::InstalledAppsLoaded(list) => {
                 self.add_app_loading = false;
                 self.installed_apps = list;
@@ -134,6 +115,26 @@ impl LocusApp {
             }
             _ => unreachable!(),
         }
+    }
+
+    fn open_add_app_dialog(&mut self) -> bool {
+        self.add_app_query.clear();
+        self.add_app_open = true;
+        #[cfg(feature = "demo")]
+        if self.is_demo() {
+            let existing: HashSet<&str> =
+                self.startup_entries.iter().map(|e| e.id.as_str()).collect();
+            self.installed_apps = crate::demo::addable_apps(&existing);
+            self.add_app_loading = false;
+            return true;
+        }
+        let existing: HashSet<String> = self.startup_entries.iter().map(|e| e.id.clone()).collect();
+        self.installed_apps.clear();
+        self.add_app_loading = true;
+        self.add_app_task = Some(self.sender.spawn_blocking(move || {
+            Message::InstalledAppsLoaded(Self::collect_installed_apps(&existing))
+        }));
+        true
     }
 
     fn collect_installed_apps(existing: &HashSet<String>) -> Vec<AddAppEntry> {

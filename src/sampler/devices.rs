@@ -162,11 +162,12 @@ pub(super) fn link_detail(
 }
 
 /// The IPv4 and IPv6 addresses of each interface.
+#[expect(unsafe_code, reason = "getifaddrs is only reached through libc")]
 pub(super) fn interface_addresses() -> HashMap<String, (Vec<String>, Vec<String>)> {
     let mut addresses: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs points `list` at a list it allocates when it returns 0.
-    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+    if unsafe { libc::getifaddrs(&raw mut list) } != 0 {
         return addresses;
     }
     let mut entry = list;
@@ -225,6 +226,7 @@ pub(super) fn millidegrees(sensor: &Path) -> Option<f64> {
 }
 
 /// Size, used and available bytes of the file system mounted at `path`.
+#[expect(unsafe_code, reason = "statvfs is only reached through libc")]
 pub(super) fn usage(path: &str) -> Option<(u64, u64, u64)> {
     let path = CString::new(path).ok()?;
     let mut stat = MaybeUninit::<libc::statvfs>::uninit();

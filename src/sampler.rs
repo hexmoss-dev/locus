@@ -198,7 +198,7 @@ impl Scope {
                 disk: true,
                 gpu: true,
             },
-            Some(Focus::Cpu) => ProcessMetrics {
+            Some(Focus::Cpu | Focus::Disk | Focus::Network) => ProcessMetrics {
                 memory: self.process_details,
                 disk: false,
                 gpu: false,
@@ -212,11 +212,6 @@ impl Scope {
                 memory: self.process_details,
                 disk: false,
                 gpu: true,
-            },
-            Some(Focus::Disk | Focus::Network) => ProcessMetrics {
-                memory: self.process_details,
-                disk: false,
-                gpu: false,
             },
         }
     }
@@ -239,6 +234,12 @@ pub struct Snapshot {
     /// The reading had nothing earlier to measure rates against, of the machine or of the
     /// processes it lists, and leaves them to a second reading `BASELINE` later.
     pub unmeasured: bool,
+}
+
+enum CpuSensor {
+    Unprobed,
+    Found(PathBuf),
+    Missing,
 }
 
 /// The counters of the previous reading, which the next one's rates are measured against.
@@ -265,7 +266,7 @@ pub struct Sampler {
     /// The disks each mounted device lies on, by the device's path.
     disks_of_source: HashMap<String, Vec<Arc<str>>>,
     /// The temperature sensor of the processor, once looked for.
-    cpu_sensor: Option<Option<PathBuf>>,
+    cpu_sensor: CpuSensor,
     /// Share of its time each engine spent on the processes read, by card and engine.
     engine_use: HashMap<String, f64>,
     processes_at: Option<Instant>,
@@ -285,6 +286,7 @@ impl Default for Sampler {
 
 impl Sampler {
     pub fn new() -> Self {
+        #[expect(unsafe_code, reason = "sysconf is only reached through libc")]
         // SAFETY: sysconf only reads a configuration value.
         let (ticks, page) = unsafe {
             (
@@ -313,7 +315,7 @@ impl Sampler {
             physical_disks: HashMap::new(),
             disk_facts: HashMap::new(),
             disks_of_source: HashMap::new(),
-            cpu_sensor: None,
+            cpu_sensor: CpuSensor::Unprobed,
             engine_use: HashMap::new(),
             processes_at: None,
             io_at: None,
@@ -392,7 +394,6 @@ impl Sampler {
             cpu_model: self.cpu_model.clone(),
             ..System::default()
         };
-        let per_second = |bytes: u64| seconds.map_or(0.0, |s| bytes as f64 / s);
 
         if read_text("/proc/stat", &mut self.text).is_ok() {
             let times = procfs::parse_cpu_times(&self.text);
@@ -411,105 +412,11 @@ impl Sampler {
         }
 
         if read_text("/proc/net/dev", &mut self.text).is_ok() {
-            let links: Vec<_> = procfs::parse_net_dev(&self.text)
-                .into_iter()
-                .filter(|(name, _, _)| *name != "lo")
-                .map(|(name, received, sent)| {
-                    let physical = is_physical(&mut self.physical_links, "/sys/class/net", name);
-                    (name, received, sent, physical)
-                })
-                .collect();
-            // Bridges, tunnels and container links carry traffic the hardware carries too,
-            // so they count only where there is no hardware, as in a container.
-            let hardware = links.iter().any(|link| link.3);
-            let counters: HashMap<String, (u64, u64)> = links
-                .into_iter()
-                .filter(|link| link.3 == hardware)
-                .map(|(name, received, sent, _)| (name.to_owned(), (received, sent)))
-                .collect();
-            let (received, sent) = moved(&counters, &self.links);
-            system.received = per_second(received);
-            system.sent = per_second(sent);
-            let addresses = (focus == Some(Focus::Network)).then(interface_addresses);
-            system.links = counters
-                .iter()
-                .map(|(name, &(total_received, total_sent))| {
-                    let (received, sent) = self.links.get(name).map_or((0, 0), |before| {
-                        (
-                            total_received.saturating_sub(before.0),
-                            total_sent.saturating_sub(before.1),
-                        )
-                    });
-                    Link {
-                        name: Arc::from(name.as_str()),
-                        kind: link_kind(name, hardware),
-                        received: per_second(received),
-                        sent: per_second(sent),
-                        total_received,
-                        total_sent,
-                        detail: addresses
-                            .as_ref()
-                            .map(|addresses| link_detail(name, addresses.get(name.as_str()))),
-                    }
-                })
-                .collect();
-            system.links.sort_by(|a, b| a.name.cmp(&b.name));
-            self.links = counters;
+            self.read_net_links(&mut system, seconds, focus);
         }
 
         if read_text("/proc/diskstats", &mut self.text).is_ok() {
-            // Partitions, device mapper and RAID devices repeat what their disks do.
-            let counters: HashMap<String, DiskCounters> = procfs::parse_diskstats(&self.text)
-                .into_iter()
-                .filter(|(name, _)| is_physical(&mut self.physical_disks, "/sys/block", name))
-                .map(|(name, counters)| (name.to_owned(), counters))
-                .collect();
-            let before = &self.disks;
-            let (read, written) = counters
-                .iter()
-                .filter_map(|(name, now)| {
-                    let was = before.get(name)?;
-                    Some((
-                        now.sectors_read.saturating_sub(was.sectors_read),
-                        now.sectors_written.saturating_sub(was.sectors_written),
-                    ))
-                })
-                .fold((0, 0), |(r, w), (dr, dw)| (r + dr, w + dw));
-            system.read = per_second(read * 512);
-            system.written = per_second(written * 512);
-            system.disks = counters
-                .iter()
-                .map(|(name, now)| {
-                    let was = before.get(name).copied().unwrap_or(*now);
-                    let facts = self
-                        .disk_facts
-                        .entry(name.clone())
-                        .or_insert_with(|| DiskFacts::read(name));
-                    let requests = now.requests.saturating_sub(was.requests);
-                    let active_ms = now.active_ms.saturating_sub(was.active_ms);
-                    Disk {
-                        name: Arc::from(name.as_str()),
-                        model: facts.model.clone(),
-                        rotational: facts.rotational,
-                        size: facts.size,
-                        read: per_second(now.sectors_read.saturating_sub(was.sectors_read) * 512),
-                        written: per_second(
-                            now.sectors_written.saturating_sub(was.sectors_written) * 512,
-                        ),
-                        active: seconds.map_or(0.0, |s| (active_ms as f64 / (s * 10.0)).min(100.0)),
-                        response: (requests > 0).then(|| {
-                            now.request_ms.saturating_sub(was.request_ms) as f64 / requests as f64
-                        }),
-                        temperature: facts
-                            .sensor
-                            .as_ref()
-                            .filter(|_| focus == Some(Focus::Disk))
-                            .and_then(|sensor| millidegrees(sensor)),
-                    }
-                })
-                .collect();
-            system.disks.sort_by(|a, b| a.name.cmp(&b.name));
-            self.disks = counters;
+            self.read_disk_stats(&mut system, seconds, focus);
         }
 
         match focus {
@@ -529,10 +436,119 @@ impl Sampler {
         system
     }
 
+    fn read_net_links(&mut self, system: &mut System, seconds: Option<f64>, focus: Option<Focus>) {
+        let per_second = |bytes: u64| seconds.map_or(0.0, |s| bytes as f64 / s);
+        let links: Vec<_> = procfs::parse_net_dev(&self.text)
+            .into_iter()
+            .filter(|(name, _, _)| *name != "lo")
+            .map(|(name, received, sent)| {
+                let physical = is_physical(&mut self.physical_links, "/sys/class/net", name);
+                (name, received, sent, physical)
+            })
+            .collect();
+        // Bridges, tunnels and container links carry traffic the hardware carries too,
+        // so they count only where there is no hardware, as in a container.
+        let hardware = links.iter().any(|link| link.3);
+        let counters: HashMap<String, (u64, u64)> = links
+            .into_iter()
+            .filter(|link| link.3 == hardware)
+            .map(|(name, received, sent, _)| (name.to_owned(), (received, sent)))
+            .collect();
+        let (received, sent) = moved(&counters, &self.links);
+        system.received = per_second(received);
+        system.sent = per_second(sent);
+        let addresses = (focus == Some(Focus::Network)).then(interface_addresses);
+        system.links = counters
+            .iter()
+            .map(|(name, &(total_received, total_sent))| {
+                let (received, sent) = self.links.get(name).map_or((0, 0), |before| {
+                    (
+                        total_received.saturating_sub(before.0),
+                        total_sent.saturating_sub(before.1),
+                    )
+                });
+                Link {
+                    name: Arc::from(name.as_str()),
+                    kind: link_kind(name, hardware),
+                    received: per_second(received),
+                    sent: per_second(sent),
+                    total_received,
+                    total_sent,
+                    detail: addresses
+                        .as_ref()
+                        .map(|addresses| link_detail(name, addresses.get(name.as_str()))),
+                }
+            })
+            .collect();
+        system.links.sort_by(|a, b| a.name.cmp(&b.name));
+        self.links = counters;
+    }
+
+    fn read_disk_stats(&mut self, system: &mut System, seconds: Option<f64>, focus: Option<Focus>) {
+        let per_second = |bytes: u64| seconds.map_or(0.0, |s| bytes as f64 / s);
+        // Partitions, device mapper and RAID devices repeat what their disks do.
+        let counters: HashMap<String, DiskCounters> = procfs::parse_diskstats(&self.text)
+            .into_iter()
+            .filter(|(name, _)| is_physical(&mut self.physical_disks, "/sys/block", name))
+            .map(|(name, counters)| (name.to_owned(), counters))
+            .collect();
+        let before = &self.disks;
+        let (read, written) = counters
+            .iter()
+            .filter_map(|(name, now)| {
+                let was = before.get(name)?;
+                Some((
+                    now.sectors_read.saturating_sub(was.sectors_read),
+                    now.sectors_written.saturating_sub(was.sectors_written),
+                ))
+            })
+            .fold((0, 0), |(r, w), (dr, dw)| (r + dr, w + dw));
+        system.read = per_second(read * 512);
+        system.written = per_second(written * 512);
+        system.disks = counters
+            .iter()
+            .map(|(name, now)| {
+                let was = before.get(name).copied().unwrap_or(*now);
+                let facts = self
+                    .disk_facts
+                    .entry(name.clone())
+                    .or_insert_with(|| DiskFacts::read(name));
+                let requests = now.requests.saturating_sub(was.requests);
+                let active_ms = now.active_ms.saturating_sub(was.active_ms);
+                Disk {
+                    name: Arc::from(name.as_str()),
+                    model: facts.model.clone(),
+                    rotational: facts.rotational,
+                    size: facts.size,
+                    read: per_second(now.sectors_read.saturating_sub(was.sectors_read) * 512),
+                    written: per_second(
+                        now.sectors_written.saturating_sub(was.sectors_written) * 512,
+                    ),
+                    active: seconds.map_or(0.0, |s| (active_ms as f64 / (s * 10.0)).min(100.0)),
+                    response: (requests > 0).then(|| {
+                        now.request_ms.saturating_sub(was.request_ms) as f64 / requests as f64
+                    }),
+                    temperature: facts
+                        .sensor
+                        .as_ref()
+                        .filter(|_| focus == Some(Focus::Disk))
+                        .and_then(|sensor| millidegrees(sensor)),
+                }
+            })
+            .collect();
+        system.disks.sort_by(|a, b| a.name.cmp(&b.name));
+        self.disks = counters;
+    }
+
     fn read_cpu_detail(&mut self, count_processes: bool) -> CpuDetail {
         let mut detail = CpuDetail::default();
-        let sensor = self.cpu_sensor.get_or_insert_with(cpu_sensor);
-        detail.temperature = sensor.as_ref().and_then(|sensor| millidegrees(sensor));
+        if matches!(self.cpu_sensor, CpuSensor::Unprobed) {
+            self.cpu_sensor = cpu_sensor().map_or(CpuSensor::Missing, CpuSensor::Found);
+        }
+        detail.temperature = match &self.cpu_sensor {
+            CpuSensor::Found(sensor) => millidegrees(sensor),
+            CpuSensor::Unprobed | CpuSensor::Missing => None,
+        };
         let mut speeds = Vec::with_capacity(self.cpu.len());
         for cpu in 0..self.cpu.len().saturating_sub(1) {
             self.path.clear();

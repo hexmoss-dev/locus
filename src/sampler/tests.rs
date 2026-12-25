@@ -30,7 +30,7 @@ fn reading_the_running_machine() {
         focus: None,
     });
     let system = &snapshot.system;
-    assert!(!system.cores.is_empty());
+    assert!(!system.cores.is_empty(), "expected at least one cpu core");
     assert!((0.0..=100.0).contains(&system.cpu));
     assert!(system.memory.total > 0 && system.memory.used <= system.memory.total);
 
@@ -41,8 +41,10 @@ fn reading_the_running_machine() {
         .expect("the test's own process is listed");
     assert!(own.memory > 0);
     assert!(!own.name.is_empty());
+    #[expect(unsafe_code, reason = "getuid is only reached through libc")]
     // SAFETY: getuid cannot fail and touches no memory.
-    assert_eq!(own.uid, unsafe { libc::getuid() });
+    let uid = unsafe { libc::getuid() };
+    assert_eq!(own.uid, uid);
     assert!(own.disk.is_some(), "a process may read its own io");
     assert!(system.filesystems.is_some(), "file systems were asked for");
 }
@@ -225,16 +227,15 @@ fn read_text_handles_over_4096_bytes_and_reuses_buffer() {
 }
 
 #[test]
+#[expect(unsafe_code, reason = "socketpair is only reached through libc")]
 fn read_to_eof_does_not_truncate_multi_chunk_short_reads() {
     use std::io::Write;
     use std::os::fd::{FromRawFd, OwnedFd};
 
     let mut fds = [-1; 2];
     // SAFETY: `fds` is a valid 2-element array for socketpair output.
-    assert_eq!(
-        unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_SEQPACKET, 0, fds.as_mut_ptr()) },
-        0
-    );
+    let rc = unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_SEQPACKET, 0, fds.as_mut_ptr()) };
+    assert_eq!(rc, 0);
     // SAFETY: socketpair returned 0, yielding two live owned file descriptors.
     let (reader, mut writer) = unsafe {
         (
@@ -276,7 +277,7 @@ fn read_text_rejects_invalid_utf8_and_clears_buffer() {
     let mut text = String::from("prior content");
     let err = read_text(&file.path, &mut text).expect_err("invalid UTF-8 must fail");
     assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    assert!(text.is_empty());
+    assert_eq!(text, "");
 }
 
 #[test]

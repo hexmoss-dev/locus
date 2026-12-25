@@ -234,7 +234,7 @@ fn services_refresh_cadence_respects_five_second_limit() {
     assert!(!services_due_at(Some(now), now));
     assert!(!services_due_at(
         Some(now),
-        now + SERVICES_REFRESH_INTERVAL - Duration::from_millis(1),
+        now + SERVICES_REFRESH_INTERVAL.saturating_sub(Duration::from_millis(1)),
     ));
     assert!(services_due_at(Some(now), now + SERVICES_REFRESH_INTERVAL));
 }
@@ -280,7 +280,7 @@ fn service_log_refreshes_periodically_even_when_pid_and_timestamp_match() {
         driver.with(|app| app.service_log_reuse_signature(
             &unit,
             false,
-            loaded_at + SERVICE_LOG_REFRESH_INTERVAL - Duration::from_millis(1),
+            loaded_at + SERVICE_LOG_REFRESH_INTERVAL.saturating_sub(Duration::from_millis(1)),
         )),
         Some((4242, 1_700_000_000))
     );
@@ -308,6 +308,30 @@ fn service_log_refreshes_periodically_even_when_pid_and_timestamp_match() {
     );
 }
 
+fn test_process_sample(
+    pid: u32,
+    parent_pid: u32,
+    name: &str,
+    cpu: f64,
+    app: Option<Arc<sampler::App>>,
+) -> ProcessSample {
+    ProcessSample {
+        pid,
+        ppid: parent_pid,
+        start_time: 100,
+        app,
+        name: Arc::from(name),
+        command: Arc::from(name),
+        uid: 1000,
+        user: Arc::from("alice"),
+        cpu,
+        memory: 1024,
+        disk: None,
+        gpu: None,
+        stopped: false,
+    }
+}
+
 #[test]
 fn processes_tabs_switch_cleanly_between_apps_tree_and_all() {
     let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
@@ -322,27 +346,11 @@ fn processes_tabs_switch_cleanly_between_apps_tree_and_all() {
         name: Arc::from("Browser"),
         icon: None,
     });
-    let make =
-        |pid: u32, ppid: u32, name: &str, cpu: f64, app: Option<Arc<sampler::App>>| ProcessSample {
-            pid,
-            ppid,
-            start_time: 100,
-            app,
-            name: Arc::from(name),
-            command: Arc::from(name),
-            uid: 1000,
-            user: Arc::from("alice"),
-            cpu,
-            memory: 1024,
-            disk: None,
-            gpu: None,
-            stopped: false,
-        };
     let samples = vec![
-        make(1, 0, "systemd", 0.1, None),
-        make(10, 1, "avahi-daemon", 0.2, None),
-        make(20, 1, "browser-main", 4.0, Some(Arc::clone(&browser))),
-        make(21, 20, "browser-tab", 2.0, Some(browser)),
+        test_process_sample(1, 0, "systemd", 0.1, None),
+        test_process_sample(10, 1, "avahi-daemon", 0.2, None),
+        test_process_sample(20, 1, "browser-main", 4.0, Some(Arc::clone(&browser))),
+        test_process_sample(21, 20, "browser-tab", 2.0, Some(browser)),
     ];
     driver.send(Message::SnapshotArrived(Box::new(Snapshot {
         system: System::default(),
@@ -423,7 +431,7 @@ fn processes_tabs_switch_cleanly_between_apps_tree_and_all() {
     driver.press("Apps");
     driver.send(Message::SnapshotArrived(Box::new(Snapshot {
         system: System::default(),
-        processes: Some(vec![make(1, 0, "systemd", 0.1, None)]),
+        processes: Some(vec![test_process_sample(1, 0, "systemd", 0.1, None)]),
         unmeasured: false,
     })));
     assert!(driver.with(|app| app.process_rows.is_empty()));
@@ -613,21 +621,45 @@ fn suspended_window_uses_resources_interval_for_graphs() {
         )
     });
     assert_eq!(
-        driver.with(|app| app.current_interval()),
+        driver.with(LocusApp::current_interval),
         Duration::from_secs(1)
     );
     let mut suspended = WindowState::default();
     suspended.suspended = true;
     driver.set_window_state(suspended);
     assert_eq!(
-        driver.with(|app| app.current_interval()),
+        driver.with(LocusApp::current_interval),
         Duration::from_secs(5)
     );
     driver.set_window_state(WindowState::default());
     assert_eq!(
-        driver.with(|app| app.current_interval()),
+        driver.with(LocusApp::current_interval),
         Duration::from_secs(1)
     );
+}
+
+fn numbered_process_samples(count: u32) -> Vec<ProcessSample> {
+    (1..=count)
+        .map(|pid| {
+            let name = format!("proc-{pid:02}");
+            test_process_sample(pid, 1, &name, f64::from(count + 1 - pid), None)
+        })
+        .collect()
+}
+
+fn numbered_service_rows(count: usize) -> Vec<crate::state::ServiceRow> {
+    (0..count)
+        .map(|i| crate::state::ServiceRow {
+            state: crate::systemd::ServiceState {
+                name: format!("svc-{i:02}.service"),
+                description: format!("Service {i}"),
+                active: "active".to_owned(),
+                sub: "running".to_owned(),
+                file_state: "enabled".to_owned(),
+            },
+            memory: 0,
+        })
+        .collect()
 }
 
 #[test]
@@ -645,26 +677,9 @@ fn processes_and_services_use_unified_table_header_band_under_toolbar() {
     driver.run_until("initial snapshot", |d| {
         d.with(|app| !app.processes.is_empty() && !app.sampling_busy)
     });
-    let samples = (1..=25)
-        .map(|pid| ProcessSample {
-            pid,
-            ppid: 1,
-            start_time: 100,
-            app: None,
-            name: Arc::from(format!("proc-{pid:02}")),
-            command: Arc::from(format!("proc-{pid:02}")),
-            uid: 1000,
-            user: Arc::from("alice"),
-            cpu: f64::from(26 - pid),
-            memory: 1024,
-            disk: None,
-            gpu: None,
-            stopped: false,
-        })
-        .collect();
     driver.send(Message::SnapshotArrived(Box::new(Snapshot {
         system: System::default(),
-        processes: Some(samples),
+        processes: Some(numbered_process_samples(25)),
         unmeasured: false,
     })));
 
@@ -707,18 +722,7 @@ fn processes_and_services_use_unified_table_header_band_under_toolbar() {
     // Services page uses the same unified table header band under the floating toolbar.
     driver.send(Message::ServicesLoaded(
         ServiceScope::System,
-        Ok((0..25)
-            .map(|i| crate::state::ServiceRow {
-                state: crate::systemd::ServiceState {
-                    name: format!("svc-{i:02}.service"),
-                    description: format!("Service {i}"),
-                    active: "active".to_owned(),
-                    sub: "running".to_owned(),
-                    file_state: "enabled".to_owned(),
-                },
-                memory: 0,
-            })
-            .collect()),
+        Ok(numbered_service_rows(25)),
     ));
     driver.send(Message::SelectPage(PageId::Services));
     assert!(

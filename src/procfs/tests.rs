@@ -37,7 +37,7 @@ fn stat_with_parentheses_and_spaces_in_the_name() {
     assert_eq!(stat.ppid, 1);
     assert!(!stat.kernel_thread);
     assert_eq!(stat.ticks, 300);
-    assert_eq!(stat.start_time, 987654);
+    assert_eq!(stat.start_time, 987_654);
 }
 
 #[test]
@@ -81,8 +81,14 @@ fn apps_by_the_units_desktops_start_them_in() {
         "got {:?}",
         cgroup_app_ids(uuid_scope)
     );
-    assert!(cgroup_app_ids("0::/system.slice/sshd.service\n").is_empty());
-    assert!(cgroup_app_ids("0::/user.slice/user-1000.slice/session-2.scope\n").is_empty());
+    assert_eq!(
+        cgroup_app_ids("0::/system.slice/sshd.service\n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        cgroup_app_ids("0::/user.slice/user-1000.slice/session-2.scope\n"),
+        Vec::<String>::new()
+    );
     assert!(is_system_cgroup("0::/init.scope\n"));
     assert!(is_system_cgroup("0::/system.slice/sshd.service\n"));
     assert!(!is_system_cgroup(

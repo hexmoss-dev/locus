@@ -22,7 +22,7 @@ impl LocusApp {
         }]
     }
 
-    fn render_confirm(&self, action: &ConfirmAction) -> View<Message> {
+    fn render_confirm(action: &ConfirmAction) -> View<Message> {
         match action {
             ConfirmAction::SignalProcess { name, signal, .. } => {
                 let (title, body, confirm_label) = if *signal == libc::SIGKILL {
@@ -56,11 +56,96 @@ impl LocusApp {
         }
     }
 
+    fn build_active_page(
+        &self,
+        cx: &Context,
+        history: &crate::state::History,
+        palette: &Palette,
+        content_width: f32,
+    ) -> meridian_toolkit::Page<Message> {
+        let interval_secs = self.settings.resources_interval;
+        let narrow = cx.narrow();
+        let top_clearance = meridian_toolkit::toolbar_height(cx.style().corner_scale);
+        let bottom_clearance = cx.bottom_clearance();
+        let perf_ctx = performance::PerformanceContext {
+            system: &self.system,
+            history,
+            range: self.settings.graph_range,
+            interval_secs,
+            narrow,
+            palette,
+        };
+
+        match &self.active_page {
+            PageId::Processes => processes::page(&processes::ProcessesProps {
+                rows: &self.process_rows,
+                has_processes: !self.processes.is_empty(),
+                system: &self.system,
+                arrangement: self.settings.arrangement,
+                search_open: self.process_search_open,
+                search_query: &self.process_search_query,
+                sort: self.process_sort,
+                selected: self.selected_process.as_ref(),
+                content_width,
+                narrow,
+                top_clearance,
+                bottom_clearance,
+                style: cx.style(),
+            }),
+            PageId::Services => services::page(&services::ServicesProps {
+                all_rows: &self.service_rows,
+                visible_rows: &self.service_visible,
+                scope: self.service_scope,
+                filter: self.service_filter,
+                search_open: self.service_search_open,
+                search_query: &self.service_search_query,
+                sort: self.service_sort,
+                selected: self.selected_service.as_deref(),
+                loading: self.services_loading,
+                error: self.services_error.as_deref(),
+                content_width,
+                narrow,
+                top_clearance,
+                bottom_clearance,
+            }),
+            PageId::Startup => startup::page(&startup::StartupProps {
+                entries: &self.startup_entries,
+                start_times: &self.startup_times,
+                boot: self.boot_times.as_ref(),
+                slowest: &self.slowest_services,
+            }),
+            PageId::Cpu => performance::cpu_page(&perf_ctx, &self.processes),
+            PageId::Memory => performance::memory_page(&perf_ctx, &self.processes),
+            PageId::Disk(name) => performance::disk_page(&perf_ctx, name),
+            PageId::Network(name) => performance::network_page(&perf_ctx, name),
+            PageId::Gpu(slot) => performance::gpu_page(&perf_ctx, slot, &self.processes),
+        }
+    }
+
+    fn attach_overlays(&self, mut body: Body<Message>) -> Body<Message> {
+        if self.preferences_open {
+            body = body.over([preferences::dialog(&self.settings)]);
+        }
+        if self.add_app_open {
+            body = body.over([startup::add_app_dialog(
+                &self.installed_apps,
+                &self.add_app_query,
+                self.add_app_loading,
+            )]);
+        }
+        if let Some(modal) = &self.full_log {
+            body = body.over([details::full_log_dialog(modal)]);
+        }
+        if let Some(action) = &self.confirm {
+            body = body.over([Self::render_confirm(action)]);
+        }
+        body
+    }
+
     pub(super) fn build_body(&self, cx: &Context) -> Body<Message> {
         let interval_secs = self.settings.resources_interval;
         let palette = Palette::for_style(cx.style());
-        let narrow = cx.narrow();
-        let side = sidebar::view(sidebar::SidebarProps {
+        let side = sidebar::view(&sidebar::SidebarProps {
             open: cx.sidebar_open(),
             sample_gen: self.sample_gen,
             system: &self.system,
@@ -88,63 +173,9 @@ impl LocusApp {
             0.0
         };
         let content_width = (win_w - docked_side - docked_info).max(320.0);
-        let top_clearance = meridian_toolkit::toolbar_height(cx.style().corner_scale);
-        let bottom_clearance = cx.bottom_clearance();
 
         let history = self.history.borrow();
-        let perf_ctx = performance::PerformanceContext {
-            system: &self.system,
-            history: &history,
-            range: self.settings.graph_range,
-            interval_secs,
-            narrow,
-            palette: &palette,
-        };
-
-        let page = match &self.active_page {
-            PageId::Processes => processes::page(processes::ProcessesProps {
-                rows: &self.process_rows,
-                has_processes: !self.processes.is_empty(),
-                system: &self.system,
-                arrangement: self.settings.arrangement,
-                search_open: self.process_search_open,
-                search_query: &self.process_search_query,
-                sort: self.process_sort,
-                selected: self.selected_process.as_ref(),
-                content_width,
-                narrow,
-                top_clearance,
-                bottom_clearance,
-                style: cx.style(),
-            }),
-            PageId::Services => services::page(services::ServicesProps {
-                all_rows: &self.service_rows,
-                visible_rows: &self.service_visible,
-                scope: self.service_scope,
-                filter: self.service_filter,
-                search_open: self.service_search_open,
-                search_query: &self.service_search_query,
-                sort: self.service_sort,
-                selected: self.selected_service.as_deref(),
-                loading: self.services_loading,
-                error: self.services_error.as_deref(),
-                content_width,
-                narrow,
-                top_clearance,
-                bottom_clearance,
-            }),
-            PageId::Startup => startup::page(startup::StartupProps {
-                entries: &self.startup_entries,
-                start_times: &self.startup_times,
-                boot: self.boot_times.as_ref(),
-                slowest: &self.slowest_services,
-            }),
-            PageId::Cpu => performance::cpu_page(&perf_ctx, &self.processes),
-            PageId::Memory => performance::memory_page(&perf_ctx, &self.processes),
-            PageId::Disk(name) => performance::disk_page(&perf_ctx, name),
-            PageId::Network(name) => performance::network_page(&perf_ctx, name),
-            PageId::Gpu(slot) => performance::gpu_page(&perf_ctx, slot, &self.processes),
-        };
+        let page = self.build_active_page(cx, &history, &palette, content_width);
 
         let proc_det = self
             .process_details_cache
@@ -157,7 +188,7 @@ impl LocusApp {
             .filter(|(u, _)| self.selected_service.as_deref() == Some(u.as_str()))
             .map(|(_, d)| d);
 
-        let info_panel = details::view(details::DetailsProps {
+        let info_panel = details::view(&details::DetailsProps {
             active_page: &self.active_page,
             selected_process: self.selected_process_row(),
             process_details: proc_det,
@@ -204,23 +235,6 @@ impl LocusApp {
             _ => {}
         }
 
-        if self.preferences_open {
-            body = body.over([preferences::dialog(&self.settings)]);
-        }
-        if self.add_app_open {
-            body = body.over([startup::add_app_dialog(
-                &self.installed_apps,
-                &self.add_app_query,
-                self.add_app_loading,
-            )]);
-        }
-        if let Some(modal) = &self.full_log {
-            body = body.over([details::full_log_dialog(modal)]);
-        }
-        if let Some(action) = &self.confirm {
-            body = body.over([self.render_confirm(action)]);
-        }
-
-        body
+        self.attach_overlays(body)
     }
 }

@@ -294,6 +294,10 @@ pub fn parse_zram_stat(text: &str) -> Option<(u64, u64)> {
 
 /// A mounted file system from `/proc/self/mountinfo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "mount_point is the standard term for a mount's target path"
+)]
 pub struct Mount {
     pub device: (u32, u32),
     pub mount_point: String,
@@ -468,15 +472,12 @@ fn unescape_unit(name: &str) -> String {
         let code = rest
             .get(at + 2..at + 4)
             .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        match code {
-            Some(byte) => {
-                out.push(char::from(byte));
-                rest = &rest[at + 4..];
-            }
-            None => {
-                out.push('\\');
-                rest = &rest[at + 1..];
-            }
+        if let Some(byte) = code {
+            out.push(char::from(byte));
+            rest = &rest[at + 4..];
+        } else {
+            out.push('\\');
+            rest = &rest[at + 1..];
         }
     }
     out.push_str(rest);
