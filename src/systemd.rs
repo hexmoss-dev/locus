@@ -2,7 +2,9 @@
 //! block, so everything here runs on a worker; nothing touches a widget.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -20,6 +22,35 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 static SYSTEM_BUS: Mutex<Option<Connection>> = Mutex::new(None);
 static SESSION_BUS: Mutex<Option<Connection>> = Mutex::new(None);
 
+/// Failure communicating with systemd over D-Bus or reading its journal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemdError {
+    Bus(String),
+    Journal(String),
+}
+
+impl fmt::Display for SystemdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bus(detail) | Self::Journal(detail) => f.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for SystemdError {}
+
+impl From<zbus::Error> for SystemdError {
+    fn from(error: zbus::Error) -> Self {
+        Self::Bus(error.to_string())
+    }
+}
+
+impl From<io::Error> for SystemdError {
+    fn from(error: io::Error) -> Self {
+        Self::Journal(error.to_string())
+    }
+}
+
 /// Which instance of systemd: the machine's, or the one running the user's session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scope {
@@ -28,7 +59,7 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub fn connect(self) -> Result<Connection, String> {
+    pub fn connect(self) -> Result<Connection, SystemdError> {
         let slot = match self {
             Scope::System => &SYSTEM_BUS,
             Scope::User => &SESSION_BUS,
@@ -44,8 +75,7 @@ impl Scope {
         let fresh = match self {
             Scope::System => Connection::system(),
             Scope::User => Connection::session(),
-        }
-        .map_err(|error| error.to_string())?;
+        }?;
         let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
         *guard = Some(fresh.clone());
         Ok(fresh)
@@ -101,17 +131,15 @@ fn proxy<'a>(
     connection: &'a Connection,
     path: &'a str,
     interface: &'a str,
-) -> Result<Proxy<'a>, String> {
-    Proxy::new(connection, SERVICE, path, interface).map_err(|error| error.to_string())
+) -> Result<Proxy<'a>, SystemdError> {
+    Proxy::new(connection, SERVICE, path, interface).map_err(SystemdError::from)
 }
 
 /// The services loaded and those with a unit file, the name of each once.
-pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, String> {
+pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, SystemdError> {
     let connection = scope.connect()?;
     let manager = proxy(&connection, PATH, MANAGER)?;
-    let files: Vec<UnitFileTuple> = manager
-        .call("ListUnitFiles", &())
-        .map_err(|error| error.to_string())?;
+    let files: Vec<UnitFileTuple> = manager.call("ListUnitFiles", &())?;
     let mut file_states: HashMap<String, String> = HashMap::new();
     for (path, state) in files {
         if let Some(name) = Path::new(&path).file_name().and_then(|name| name.to_str())
@@ -121,9 +149,7 @@ pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, String> {
         }
     }
 
-    let units: Vec<UnitTuple> = manager
-        .call("ListUnits", &())
-        .map_err(|error| error.to_string())?;
+    let units: Vec<UnitTuple> = manager.call("ListUnits", &())?;
     let mut services: HashMap<String, ServiceState> = HashMap::new();
     for (name, description, load, active, sub, ..) in units {
         if !name.ends_with(".service") || (load == "not-found" && active == "inactive") {
@@ -231,14 +257,13 @@ type EnableUnitReply = (bool, Vec<UnitFileChange>);
 
 /// Does `action` to `name`. A change to the machine's services may ask the user to
 /// authenticate.
-pub fn perform(scope: Scope, name: &str, action: Action) -> Result<(), String> {
+pub fn perform(scope: Scope, name: &str, action: Action) -> Result<(), SystemdError> {
     let connection = scope.connect()?;
     let manager = proxy(&connection, PATH, MANAGER)?;
     let ask = MethodFlags::AllowInteractiveAuth.into();
-    let job = |method: &str| -> Result<(), String> {
-        let _: Option<OwnedObjectPath> = manager
-            .call_with_flags(method, ask, &(name, "replace"))
-            .map_err(|error| error.to_string())?;
+    let job = |method: &str| -> Result<(), SystemdError> {
+        let _: Option<OwnedObjectPath> =
+            manager.call_with_flags(method, ask, &(name, "replace"))?;
         Ok(())
     };
     match action {
@@ -246,21 +271,15 @@ pub fn perform(scope: Scope, name: &str, action: Action) -> Result<(), String> {
         Action::Stop => job("StopUnit"),
         Action::Restart => job("RestartUnit"),
         Action::Enable => {
-            let _: Option<EnableUnitReply> = manager
-                .call_with_flags("EnableUnitFiles", ask, &(vec![name], false, true))
-                .map_err(|error| error.to_string())?;
-            let _: Option<()> = manager
-                .call_with_flags("Reload", ask, &())
-                .map_err(|error| error.to_string())?;
+            let _: Option<EnableUnitReply> =
+                manager.call_with_flags("EnableUnitFiles", ask, &(vec![name], false, true))?;
+            let _: Option<()> = manager.call_with_flags("Reload", ask, &())?;
             Ok(())
         }
         Action::Disable => {
-            let _: Option<Vec<UnitFileChange>> = manager
-                .call_with_flags("DisableUnitFiles", ask, &(vec![name], false))
-                .map_err(|error| error.to_string())?;
-            let _: Option<()> = manager
-                .call_with_flags("Reload", ask, &())
-                .map_err(|error| error.to_string())?;
+            let _: Option<Vec<UnitFileChange>> =
+                manager.call_with_flags("DisableUnitFiles", ask, &(vec![name], false))?;
+            let _: Option<()> = manager.call_with_flags("Reload", ask, &())?;
             Ok(())
         }
     }
@@ -270,11 +289,11 @@ fn properties_of(
     connection: &Connection,
     path: &str,
     interface: &str,
-) -> Result<HashMap<String, OwnedValue>, String> {
+) -> Result<HashMap<String, OwnedValue>, SystemdError> {
     let props = proxy(connection, path, PROPERTIES)?;
     props
         .call("GetAll", &(interface,))
-        .map_err(|error| error.to_string())
+        .map_err(SystemdError::from)
 }
 
 fn prop_u64(properties: &HashMap<String, OwnedValue>, key: &str) -> u64 {
@@ -314,12 +333,10 @@ fn start_time(properties: &HashMap<String, OwnedValue>) -> Option<Duration> {
 }
 
 /// Reads detailed unit + service properties for the details pane.
-pub fn read_details(scope: Scope, name: &str) -> Result<ServiceDetails, String> {
+pub fn read_details(scope: Scope, name: &str) -> Result<ServiceDetails, SystemdError> {
     let connection = scope.connect()?;
     let manager = proxy(&connection, PATH, MANAGER)?;
-    let path: OwnedObjectPath = manager
-        .call("LoadUnit", &(name,))
-        .map_err(|error| error.to_string())?;
+    let path: OwnedObjectPath = manager.call("LoadUnit", &(name,))?;
     let unit = properties_of(&connection, path.as_str(), UNIT)?;
     let service = properties_of(
         &connection,
@@ -490,7 +507,7 @@ pub fn read_startup_telemetry(
 }
 
 /// The last lines the journal has of a service.
-pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, String> {
+pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, SystemdError> {
     let lines = lines.to_string();
     let unit = match scope {
         Scope::System => format!("--unit={name}"),
@@ -506,62 +523,9 @@ pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, String> 
             "--quiet",
         ])
         .stderr(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
+        .output()?;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn templates_of_instances() {
-        assert_eq!(template_of("getty@tty1.service"), "getty@.service");
-        assert_eq!(template_of("sshd.service"), "sshd.service");
-    }
-
-    #[test]
-    fn add_usage_reads_only_matching_scope_memory() {
-        let root = std::env::temp_dir().join(format!("locus-cgroup-{}", std::process::id()));
-        let sys_svc = root.join("system.slice/sshd.service");
-        let user_svc =
-            root.join("user.slice/user-1000.slice/user@1000.service/app.slice/pipewire.service");
-        fs::create_dir_all(&sys_svc).unwrap();
-        fs::create_dir_all(&user_svc).unwrap();
-        fs::write(sys_svc.join("memory.current"), "4096\n").unwrap();
-        fs::write(user_svc.join("memory.current"), "8192\n").unwrap();
-
-        let mut system_usage = HashMap::new();
-        add_usage(&root, Scope::System, false, 0, &mut system_usage);
-        assert_eq!(system_usage.get("sshd.service"), Some(&4096));
-        assert!(!system_usage.contains_key("pipewire.service"));
-
-        let mut user_usage = HashMap::new();
-        add_usage(&root, Scope::User, false, 0, &mut user_usage);
-        assert_eq!(user_usage.get("pipewire.service"), Some(&8192));
-        assert!(!user_usage.contains_key("sshd.service"));
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn boot_parts_on_bare_metal_and_container() {
-        let stamps = BootStamps {
-            firmware: 5_000_000,
-            loader: 2_000_000,
-            userspace: 3_000_000,
-            finish: 8_000_000,
-        };
-        let host = parts_of(stamps, false).unwrap();
-        assert_eq!(host.firmware, Duration::from_secs(3));
-        assert_eq!(host.loader, Duration::from_secs(2));
-        assert_eq!(host.kernel, Duration::from_secs(3));
-        assert_eq!(host.system, Duration::from_secs(5));
-
-        let container = parts_of(stamps, true).unwrap();
-        assert_eq!(container.firmware, Duration::ZERO);
-        assert_eq!(container.kernel, Duration::ZERO);
-        assert_eq!(container.system, Duration::from_secs(5));
-    }
-}
+mod tests;
