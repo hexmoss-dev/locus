@@ -297,3 +297,66 @@ fn read_to_eof_enforces_max_bytes() {
         read_to_eof(file.as_fd(), &mut bytes, 4096).expect_err("exceeding max_bytes must fail");
     assert_eq!(err.kind(), io::ErrorKind::FileTooLarge);
 }
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn create(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("locus-test-dir-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create test fixture dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+#[test]
+fn proc_cmdline_and_environ_reads_are_bounded() {
+    let dir = TempDir::create("proc-bounds");
+    fs::write(dir.path.join("status"), "Uid:\t1000\t1000\t1000\t1000\n")
+        .expect("write status fixture");
+
+    let mut huge_cmdline = b"/usr/bin/demo\0".to_vec();
+    huge_cmdline.resize(256 * 1024, b'a');
+    fs::write(dir.path.join("cmdline"), &huge_cmdline).expect("write cmdline fixture");
+
+    let mut huge_environ = b"GIO_LAUNCHED_DESKTOP_FILE=/nonexistent/demo.desktop\0BIG=".to_vec();
+    huge_environ.resize(256 * 1024, b'e');
+    fs::write(dir.path.join("environ"), &huge_environ).expect("write environ fixture");
+
+    let mut path = format!("{}/", dir.path.display());
+    let prefix = path.len();
+    let mut text = String::new();
+    let mut bytes = Vec::new();
+    let mut users = HashMap::new();
+    let stat = procfs::Stat {
+        comm: "demo",
+        state: 'S',
+        ppid: 1,
+        kernel_thread: false,
+        ticks: 0,
+        start_time: 1,
+    };
+
+    let limit = usize::try_from(processes::MAX_PROC_BYTES).expect("MAX_PROC_BYTES fits in usize");
+    let tracked = processes::track(prefix, &stat, &mut path, &mut text, &mut bytes, &mut users)
+        .expect("track process with oversized cmdline");
+    assert_eq!(bytes.len(), limit);
+    assert!(bytes.capacity() < 256 * 1024);
+    assert!(tracked.command.len() <= limit);
+    assert!(tracked.command.starts_with("/usr/bin/demo "));
+
+    let mut apps = AppIndex::default();
+    let _ = processes::app_of(prefix, "demo", &mut path, &mut text, &mut bytes, &mut apps);
+    assert_eq!(bytes.len(), limit);
+    assert!(bytes.capacity() < 256 * 1024);
+    assert!(bytes.starts_with(b"GIO_LAUNCHED_DESKTOP_FILE="));
+}
