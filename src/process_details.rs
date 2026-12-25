@@ -169,16 +169,21 @@ fn read_network(pids: &[(u32, u64)], first: u32, details: &mut Details) {
 
 /// Seconds since the machine started, on the clock a process's start time is on, which
 /// `/proc/uptime` in a container is not.
+#[expect(unsafe_code, reason = "clock_gettime is only reached through libc")]
 fn time_since_boot() -> f64 {
     let mut time = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     // SAFETY: clock_gettime writes a timespec into `time`, which lives through the call.
-    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) };
+    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &raw mut time) };
     time.tv_sec as f64 + time.tv_nsec as f64 / 1e9
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "systemd cgroup unit suffixes are always lowercase"
+)]
 fn unit_of_cgroup(text: &str) -> Option<&str> {
     let path = text.lines().find_map(|line| line.strip_prefix("0::"))?;
     path.rsplit('/')
@@ -292,6 +297,7 @@ fn for_each_thread(
 }
 
 /// Sets the nice value of every thread of the process.
+#[expect(unsafe_code, reason = "setpriority is only reached through libc")]
 pub fn set_nice(pid: u32, start_time: u64, nice: i32) -> io::Result<()> {
     for_each_thread(pid, start_time, |thread| {
         let id = libc::id_t::try_from(thread).map_err(|_| io::ErrorKind::InvalidInput)?;
@@ -306,6 +312,10 @@ pub fn set_nice(pid: u32, start_time: u64, nice: i32) -> io::Result<()> {
 
 /// Has every thread of the process run only when nothing else wants the processor, or
 /// scheduled normally again.
+#[expect(
+    unsafe_code,
+    reason = "sched_setscheduler is only reached through libc"
+)]
 pub fn set_in_background(pid: u32, start_time: u64, background: bool) -> io::Result<()> {
     let policy = if background {
         libc::SCHED_IDLE
@@ -315,7 +325,7 @@ pub fn set_in_background(pid: u32, start_time: u64, background: bool) -> io::Res
     for_each_thread(pid, start_time, |thread| {
         let parameters = libc::sched_param { sched_priority: 0 };
         // SAFETY: `parameters` lives through the call, which only reads it.
-        if unsafe { libc::sched_setscheduler(thread, policy, &parameters) } == 0 {
+        if unsafe { libc::sched_setscheduler(thread, policy, &raw const parameters) } == 0 {
             Ok(())
         } else {
             Err(io::Error::last_os_error())
@@ -324,6 +334,7 @@ pub fn set_in_background(pid: u32, start_time: u64, background: bool) -> io::Res
 }
 
 /// Signals `pid` if it still matches `start_time`, avoiding PID-reuse races via a pidfd.
+#[expect(unsafe_code, reason = "pidfd syscalls are only reached through libc")]
 pub fn send_signal(pid: u32, start_time: u64, signal: i32) -> io::Result<()> {
     let pid = libc::pid_t::try_from(pid).map_err(|_| io::Error::from_raw_os_error(libc::ESRCH))?;
     // SAFETY: pidfd_open takes a pid and flags and returns a new descriptor or -1.

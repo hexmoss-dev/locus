@@ -72,7 +72,7 @@ impl Card {
         device: &Path,
         slot: Arc<str>,
         name: Option<Arc<str>>,
-        hwmon: Option<PathBuf>,
+        hwmon: Option<&Path>,
     ) -> Self {
         Self {
             runtime_status: device.join("power/runtime_status"),
@@ -81,7 +81,7 @@ impl Card {
             vram_total: device.join("mem_info_vram_total"),
             slot,
             name,
-            hwmon: hwmon.as_deref().map(HwmonPaths::new),
+            hwmon: hwmon.map(HwmonPaths::new),
         }
     }
 }
@@ -128,7 +128,7 @@ pub fn cards() -> Vec<Card> {
             &device,
             slot,
             card_name(&device).map(Arc::from),
-            hwmon,
+            hwmon.as_deref(),
         ));
     }
     cards

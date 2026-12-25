@@ -30,10 +30,10 @@ pub struct DetailsProps<'a> {
     pub palette: &'a Palette,
 }
 
-pub fn view(props: DetailsProps<'_>) -> View<Message> {
+pub fn view(props: &DetailsProps<'_>) -> View<Message> {
     let body = match props.active_page {
-        PageId::Services => service_panel(&props),
-        _ => process_panel(&props),
+        PageId::Services => service_panel(props),
+        _ => process_panel(props),
     };
     scroll(Axis::Down, body).expand().into()
 }
@@ -144,7 +144,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
 }
 
 fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message> {
-    let slots = props.history.slots(props.range, props.interval_secs);
+    let slots = History::slots(props.range, props.interval_secs);
     let pid_key = proc
         .pid
         .unwrap_or_else(|| proc.pids.first().map_or(0, |(p, _)| *p));
@@ -229,45 +229,49 @@ fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message
 
     // Quick scheduling priority controls.
     if let Some(det) = overview_details {
-        let pids = proc.pids.clone();
-        let prio_buttons: Vec<View<Message>> = vec![
-            button(tr!("priority-high"))
-                .on_press(Message::SetNice {
-                    pids: pids.clone(),
-                    nice: -5,
-                })
-                .into(),
-            button(tr!("priority-normal"))
-                .on_press(Message::SetNice {
-                    pids: pids.clone(),
-                    nice: 0,
-                })
-                .into(),
-            button(tr!("priority-low"))
-                .on_press(Message::SetNice {
-                    pids: pids.clone(),
-                    nice: 10,
-                })
-                .into(),
-            button(if det.in_background {
-                tr!("priority-foreground")
-            } else {
-                tr!("priority-background")
-            })
-            .on_press(Message::SetIdlePriority {
-                pids,
-                idle: !det.in_background,
-            })
-            .into(),
-        ];
-        parts.push(
-            section(tr!("details-priority"))
-                .content(wrap_box(prio_buttons).spacing(6.0))
-                .into(),
-        );
+        parts.push(process_priority_section(
+            proc.pids.clone(),
+            det.in_background,
+        ));
     }
 
     column(parts).spacing(12.0).into()
+}
+
+fn process_priority_section(pids: Vec<(u32, u64)>, in_background: bool) -> View<Message> {
+    let prio_buttons: Vec<View<Message>> = vec![
+        button(tr!("priority-high"))
+            .on_press(Message::SetNice {
+                pids: pids.clone(),
+                nice: -5,
+            })
+            .into(),
+        button(tr!("priority-normal"))
+            .on_press(Message::SetNice {
+                pids: pids.clone(),
+                nice: 0,
+            })
+            .into(),
+        button(tr!("priority-low"))
+            .on_press(Message::SetNice {
+                pids: pids.clone(),
+                nice: 10,
+            })
+            .into(),
+        button(if in_background {
+            tr!("priority-foreground")
+        } else {
+            tr!("priority-background")
+        })
+        .on_press(Message::SetIdlePriority {
+            pids,
+            idle: !in_background,
+        })
+        .into(),
+    ];
+    section(tr!("details-priority"))
+        .content(wrap_box(prio_buttons).spacing(6.0))
+        .into()
 }
 
 fn process_threads(details: Option<&process_details::Details>) -> View<Message> {
@@ -378,34 +382,17 @@ fn process_network(details: Option<&process_details::Details>) -> View<Message> 
     card_list(rows).into()
 }
 
-fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
-    let Some(svc) = props.selected_service else {
-        return empty_state("system-run-symbolic", tr!("details-no-service-title"))
-            .description(tr!("details-no-service-desc"))
-            .margin(Insets::all(16.0))
-            .into();
-    };
-
-    let unit = svc.state.name.clone();
-    let scope = props.service_scope;
+fn service_action_buttons(scope: ServiceScope, unit: &str, svc: &ServiceRow) -> Vec<View<Message>> {
     let is_active = svc.state.active == "active";
     let is_enabled = svc.state.file_state == "enabled";
     let is_static = svc.state.file_state == "static" || svc.state.file_state.is_empty();
-
-    let kind = match svc.state.active.as_str() {
-        "active" => BadgeKind::Success,
-        "failed" => BadgeKind::Error,
-        "activating" | "deactivating" => BadgeKind::Warning,
-        _ => BadgeKind::Neutral,
-    };
-
     let mut action_btns: Vec<View<Message>> = Vec::new();
     if is_active {
         action_btns.push(
             button(tr!("action-restart"))
                 .on_press(Message::RunServiceAction(
                     scope,
-                    unit.clone(),
+                    unit.to_owned(),
                     ServiceAction::Restart,
                 ))
                 .into(),
@@ -415,7 +402,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
                 .destructive()
                 .on_press(Message::RunServiceAction(
                     scope,
-                    unit.clone(),
+                    unit.to_owned(),
                     ServiceAction::Stop,
                 ))
                 .into(),
@@ -426,7 +413,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
                 .suggested()
                 .on_press(Message::RunServiceAction(
                     scope,
-                    unit.clone(),
+                    unit.to_owned(),
                     ServiceAction::Start,
                 ))
                 .into(),
@@ -440,18 +427,25 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         };
         action_btns.push(
             button(lbl)
-                .on_press(Message::RunServiceAction(scope, unit.clone(), act))
+                .on_press(Message::RunServiceAction(scope, unit.to_owned(), act))
                 .into(),
         );
     }
+    action_btns
+}
 
+fn service_info_rows(
+    unit: &str,
+    svc: &ServiceRow,
+    details: Option<&ServiceDetails>,
+) -> Vec<View<Message>> {
     let state_display = if svc.state.sub.is_empty() || svc.state.sub == "dead" {
         svc.state.active.clone()
     } else {
         format!("{} ({})", svc.state.active, svc.state.sub)
     };
     let mut info_rows = vec![
-        kv_row(tr!("details-unit"), unit.clone(), true),
+        kv_row(tr!("details-unit"), unit.to_owned(), true),
         kv_row(tr!("column-state"), state_display, false),
         kv_row(
             tr!("page-startup"),
@@ -464,7 +458,7 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
         ),
     ];
 
-    if let Some(det) = props.service_details {
+    if let Some(det) = details {
         if det.main_pid > 0 {
             info_rows.push(kv_row(
                 tr!("details-main-pid"),
@@ -490,6 +484,28 @@ fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
             ));
         }
     }
+    info_rows
+}
+
+fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
+    let Some(svc) = props.selected_service else {
+        return empty_state("system-run-symbolic", tr!("details-no-service-title"))
+            .description(tr!("details-no-service-desc"))
+            .margin(Insets::all(16.0))
+            .into();
+    };
+
+    let unit = svc.state.name.clone();
+    let scope = props.service_scope;
+    let kind = match svc.state.active.as_str() {
+        "active" => BadgeKind::Success,
+        "failed" => BadgeKind::Error,
+        "activating" | "deactivating" => BadgeKind::Warning,
+        _ => BadgeKind::Neutral,
+    };
+
+    let action_btns = service_action_buttons(scope, &unit, svc);
+    let info_rows = service_info_rows(&unit, svc, props.service_details);
 
     let log_text = if props.service_log.trim().is_empty() {
         tr!("details-no-recent-logs")

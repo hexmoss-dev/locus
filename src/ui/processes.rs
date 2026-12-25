@@ -35,7 +35,7 @@ pub struct ProcessesProps<'a> {
     pub style: &'a Style,
 }
 
-pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
+pub fn page(props: &ProcessesProps<'_>) -> Page<Message> {
     let arr_index = match props.arrangement {
         ProcessArrangement::Apps => 0,
         ProcessArrangement::Tree => 1,
@@ -46,8 +46,8 @@ pub fn page(props: ProcessesProps<'_>) -> Page<Message> {
     } else {
         props.top_clearance
     };
-    let body = build_body(&props, table_top);
-    let pinned_search = props.search_open.then(|| build_pinned_search(&props));
+    let body = build_body(props, table_top);
+    let pinned_search = props.search_open.then(|| build_pinned_search(props));
     let content: View<Message> = column![..pinned_search, body.expand()].expand().into();
     let search_btn = icon_button("system-search-symbolic", tr!("search"))
         .active(props.search_open)
@@ -181,22 +181,21 @@ fn visible_columns(content_width: f32, has_gpu: bool) -> Vec<ProcessSortColumn> 
     cols
 }
 
-fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> {
-    let mem_total = props.system.memory.total.max(1);
-    let has_gpu = !props.system.gpus.is_empty();
-    let col_kinds = visible_columns(props.content_width, has_gpu);
-
-    let cpu_total = format::percent(props.system.cpu, 1);
-    let mem_total_str = format::percent(format::share(props.system.memory.used, mem_total), 0);
-    let disk_total = format::rate(props.system.read + props.system.written);
-    let gpu_top = props
-        .system
+fn process_table_columns(
+    col_kinds: &[ProcessSortColumn],
+    system: &System,
+    mem_total: u64,
+) -> Vec<TableColumn<Message>> {
+    let cpu_total = format::percent(system.cpu, 1);
+    let mem_total_str = format::percent(format::share(system.memory.used, mem_total), 0);
+    let disk_total = format::rate(system.read + system.written);
+    let gpu_top = system
         .gpus
         .iter()
         .filter_map(|g| g.usage)
         .fold(0.0_f64, f64::max);
 
-    let columns: Vec<TableColumn<Message>> = col_kinds
+    col_kinds
         .iter()
         .map(|&kind| match kind {
             ProcessSortColumn::Name => TableColumn::new(tr!("column-name")).fill(),
@@ -234,7 +233,58 @@ fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> 
                 .width(70.0)
                 .align(Align::End),
         })
-        .collect();
+        .collect()
+}
+
+fn process_cell(
+    item: &ProcessRow,
+    col: ProcessSortColumn,
+    mem_total: u64,
+    style: &Style,
+) -> View<Message> {
+    match col {
+        ProcessSortColumn::Name => name_cell(item),
+        ProcessSortColumn::Cpu => heat_cell(format::percent(item.cpu, 1), item.cpu / 100.0, style),
+        ProcessSortColumn::Memory => heat_cell(
+            format::size(item.memory),
+            item.memory as f64 / mem_total as f64,
+            style,
+        ),
+        ProcessSortColumn::Disk => {
+            let bytes = item.disk.unwrap_or(0);
+            let text = if item.disk.is_none() || bytes == 0 {
+                "—".to_owned()
+            } else {
+                format::rate(bytes as f64)
+            };
+            let share = (bytes as f64 / (50.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0);
+            heat_cell(text, share, style)
+        }
+        ProcessSortColumn::Gpu => {
+            let val = item.gpu.unwrap_or(0.0);
+            let text = if item.gpu.is_none() || val < 0.05 {
+                "—".to_owned()
+            } else {
+                format::percent(val, 0)
+            };
+            heat_cell(text, val / 100.0, style)
+        }
+        ProcessSortColumn::Pid => {
+            let text = item.pid.map_or_else(|| "—".to_owned(), |p| p.to_string());
+            label(text)
+                .font(Font::BODY.tabular())
+                .opacity(DIM)
+                .align(Align::End, Align::Center)
+                .into()
+        }
+    }
+}
+
+fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> {
+    let mem_total = props.system.memory.total.max(1);
+    let has_gpu = !props.system.gpus.is_empty();
+    let col_kinds = visible_columns(props.content_width, has_gpu);
+    let columns = process_table_columns(&col_kinds, props.system, mem_total);
 
     let rows = Rc::clone(props.rows);
     let selected_index = props
@@ -261,48 +311,11 @@ fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> 
         let Some(item) = rows_for_cells.get(row_idx) else {
             return label("").into();
         };
-        match col_kinds_for_cells
+        let col = col_kinds_for_cells
             .get(col_idx)
             .copied()
-            .unwrap_or(ProcessSortColumn::Name)
-        {
-            ProcessSortColumn::Name => name_cell(item),
-            ProcessSortColumn::Cpu => {
-                heat_cell(format::percent(item.cpu, 1), item.cpu / 100.0, &style)
-            }
-            ProcessSortColumn::Memory => heat_cell(
-                format::size(item.memory),
-                item.memory as f64 / mem_total as f64,
-                &style,
-            ),
-            ProcessSortColumn::Disk => {
-                let bytes = item.disk.unwrap_or(0);
-                let text = if item.disk.is_none() || bytes == 0 {
-                    "—".to_owned()
-                } else {
-                    format::rate(bytes as f64)
-                };
-                let share = (bytes as f64 / (50.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0);
-                heat_cell(text, share, &style)
-            }
-            ProcessSortColumn::Gpu => {
-                let val = item.gpu.unwrap_or(0.0);
-                let text = if item.gpu.is_none() || val < 0.05 {
-                    "—".to_owned()
-                } else {
-                    format::percent(val, 0)
-                };
-                heat_cell(text, val / 100.0, &style)
-            }
-            ProcessSortColumn::Pid => {
-                let text = item.pid.map_or_else(|| "—".to_owned(), |p| p.to_string());
-                label(text)
-                    .font(Font::BODY.tabular())
-                    .opacity(DIM)
-                    .align(Align::End, Align::Center)
-                    .into()
-            }
-        }
+            .unwrap_or(ProcessSortColumn::Name);
+        process_cell(item, col, mem_total, &style)
     })
     .row_height(40.0)
     .sorted(visual_sort, move |sorted| {

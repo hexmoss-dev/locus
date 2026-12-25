@@ -203,7 +203,7 @@ impl History {
         }
     }
 
-    pub fn slots(&self, range: GraphRange, interval_secs: u32) -> usize {
+    pub fn slots(range: GraphRange, interval_secs: u32) -> usize {
         let interval = u64::from(interval_secs.max(1));
         usize::try_from((range.seconds() / interval).max(10)).unwrap_or(60)
     }
@@ -709,8 +709,8 @@ impl<'a> ProcessSortFields<'a> {
 }
 
 fn compare_process_fields(
-    a: ProcessSortFields<'_>,
-    b: ProcessSortFields<'_>,
+    a: &ProcessSortFields<'_>,
+    b: &ProcessSortFields<'_>,
     sort: ProcessSort,
 ) -> std::cmp::Ordering {
     let ord = match sort.column {
@@ -728,16 +728,16 @@ fn compare_process_fields(
 
 fn compare_rows(a: &ProcessRow, b: &ProcessRow, sort: ProcessSort) -> std::cmp::Ordering {
     compare_process_fields(
-        ProcessSortFields::from_row(a),
-        ProcessSortFields::from_row(b),
+        &ProcessSortFields::from_row(a),
+        &ProcessSortFields::from_row(b),
         sort,
     )
 }
 
 fn compare_samples(a: &ProcessSample, b: &ProcessSample, sort: ProcessSort) -> std::cmp::Ordering {
     compare_process_fields(
-        ProcessSortFields::from_sample(a),
-        ProcessSortFields::from_sample(b),
+        &ProcessSortFields::from_sample(a),
+        &ProcessSortFields::from_sample(b),
         sort,
     )
 }

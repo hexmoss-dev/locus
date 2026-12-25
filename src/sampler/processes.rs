@@ -104,115 +104,134 @@ impl Sampler {
                 continue;
             };
             total_pids += 1;
-            let prefix = set_proc_pid(&mut self.path, pid);
-            // Processes come and go between listing the directory and reading their files;
-            // one that has gone is skipped.
-            if read_text(proc_file(&mut self.path, prefix, "stat"), &mut self.stat).is_err() {
-                continue;
-            }
-            let Some(stat) = procfs::parse_stat(&self.stat) else {
-                continue;
-            };
-            if stat.kernel_thread {
-                continue;
-            }
-
-            let known = self
-                .processes
-                .get(&pid)
-                .is_some_and(|t| t.start_time == stat.start_time);
-            if !known {
-                let Some(tracked) = track(
-                    prefix,
-                    &stat,
-                    &mut self.path,
-                    &mut self.text,
-                    &mut self.bytes,
-                    &mut self.users,
-                ) else {
-                    continue;
-                };
-                self.processes.insert(pid, tracked);
-            }
-            let Some(tracked) = self.processes.get_mut(&pid) else {
-                continue;
-            };
-            tracked.generation = self.generation;
-            if !tracked.app_settled {
-                // A desktop moves an app it starts into a unit of its own once it has
-                // started it, which the first look may come before.
-                tracked.app_settled = known;
-                let program = tracked.name.clone();
-                tracked.app = app_of(
-                    prefix,
-                    &program,
-                    &mut self.path,
-                    &mut self.text,
-                    &mut self.bytes,
-                    &mut self.apps,
-                );
-            }
-
-            let cpu = match seconds {
-                Some(s) if known => {
-                    let ticks = stat.ticks.saturating_sub(tracked.ticks) as f64;
-                    (ticks / self.ticks_per_second / s / cpus * 100.0).min(100.0)
-                }
-                _ => 0.0,
-            };
-            tracked.ticks = stat.ticks;
-
-            let memory = if metrics.memory {
-                read_text(proc_file(&mut self.path, prefix, "statm"), &mut self.text)
-                    .ok()
-                    .and_then(|()| procfs::parse_statm(&self.text))
-                    .map_or(0, |(resident, shared)| {
-                        resident.saturating_sub(shared) * self.page_size
-                    })
-            } else {
-                0
-            };
-
-            let disk = if metrics.disk {
-                read_process_disk(tracked, prefix, io_seconds, &mut self.path, &mut self.text)
-            } else {
-                None
-            };
-
-            let gpu = if metrics.gpu {
-                let mut ctx = GpuReadCtx {
-                    generation: self.generation,
-                    seconds: gpu_seconds,
-                    path: &mut self.path,
-                    text: &mut self.text,
-                    clients: &mut clients,
-                    engine_use: &mut self.engine_use,
-                };
-                read_process_gpu(tracked, pid, prefix, known, &mut ctx)
-            } else {
-                None
-            };
-
-            samples.push(ProcessSample {
+            if let Some(sample) = self.read_single_process(
                 pid,
-                ppid: stat.ppid,
-                start_time: stat.start_time,
-                app: tracked.app.clone(),
-                name: tracked.name.clone(),
-                command: tracked.command.clone(),
-                uid: tracked.uid,
-                user: tracked.user.clone(),
-                cpu,
-                memory,
-                disk,
-                gpu,
-                stopped: matches!(stat.state, 'T' | 't'),
-            });
+                seconds,
+                io_seconds,
+                gpu_seconds,
+                cpus,
+                metrics,
+                &mut clients,
+            ) {
+                samples.push(sample);
+            }
         }
 
         let generation = self.generation;
         self.processes.retain(|_, t| t.generation == generation);
         (samples, total_pids)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal per-process sampler sharing precomputed intervals and scratch sets"
+    )]
+    fn read_single_process(
+        &mut self,
+        pid: u32,
+        seconds: Option<f64>,
+        io_seconds: Option<f64>,
+        gpu_seconds: Option<f64>,
+        cpus: f64,
+        metrics: ProcessMetrics,
+        clients: &mut HashSet<(String, u64)>,
+    ) -> Option<ProcessSample> {
+        let prefix = set_proc_pid(&mut self.path, pid);
+        // Processes come and go between listing the directory and reading their files;
+        // one that has gone is skipped.
+        read_text(proc_file(&mut self.path, prefix, "stat"), &mut self.stat).ok()?;
+        let stat = procfs::parse_stat(&self.stat)?;
+        if stat.kernel_thread {
+            return None;
+        }
+
+        let known = self
+            .processes
+            .get(&pid)
+            .is_some_and(|t| t.start_time == stat.start_time);
+        if !known {
+            let tracked = track(
+                prefix,
+                &stat,
+                &mut self.path,
+                &mut self.text,
+                &mut self.bytes,
+                &mut self.users,
+            )?;
+            self.processes.insert(pid, tracked);
+        }
+        let tracked = self.processes.get_mut(&pid)?;
+        tracked.generation = self.generation;
+        if !tracked.app_settled {
+            // A desktop moves an app it starts into a unit of its own once it has
+            // started it, which the first look may come before.
+            tracked.app_settled = known;
+            let program = tracked.name.clone();
+            tracked.app = app_of(
+                prefix,
+                &program,
+                &mut self.path,
+                &mut self.text,
+                &mut self.bytes,
+                &mut self.apps,
+            );
+        }
+
+        let cpu = match seconds {
+            Some(s) if known => {
+                let ticks = stat.ticks.saturating_sub(tracked.ticks) as f64;
+                (ticks / self.ticks_per_second / s / cpus * 100.0).min(100.0)
+            }
+            _ => 0.0,
+        };
+        tracked.ticks = stat.ticks;
+
+        let memory = if metrics.memory {
+            read_text(proc_file(&mut self.path, prefix, "statm"), &mut self.text)
+                .ok()
+                .and_then(|()| procfs::parse_statm(&self.text))
+                .map_or(0, |(resident, shared)| {
+                    resident.saturating_sub(shared) * self.page_size
+                })
+        } else {
+            0
+        };
+
+        let disk = if metrics.disk {
+            read_process_disk(tracked, prefix, io_seconds, &mut self.path, &mut self.text)
+        } else {
+            None
+        };
+
+        let gpu = if metrics.gpu {
+            let mut ctx = GpuReadCtx {
+                generation: self.generation,
+                seconds: gpu_seconds,
+                path: &mut self.path,
+                text: &mut self.text,
+                clients,
+                engine_use: &mut self.engine_use,
+            };
+            read_process_gpu(tracked, pid, prefix, known, &mut ctx)
+        } else {
+            None
+        };
+
+        Some(ProcessSample {
+            pid,
+            ppid: stat.ppid,
+            start_time: stat.start_time,
+            app: tracked.app.clone(),
+            name: tracked.name.clone(),
+            command: tracked.command.clone(),
+            uid: tracked.uid,
+            user: tracked.user.clone(),
+            cpu,
+            memory,
+            disk,
+            gpu,
+            stopped: matches!(stat.state, 'T' | 't'),
+        })
     }
 }
 
@@ -550,6 +569,7 @@ impl AppIndex {
 
 /// The login name of `uid`, through NSS, so users from systemd-homed or a directory
 /// service are named too.
+#[expect(unsafe_code, reason = "getpwuid_r is only reached through libc")]
 fn user_name(uid: u32) -> Option<String> {
     let mut buffer = vec![0u8; 1024];
     loop {
@@ -563,7 +583,7 @@ fn user_name(uid: u32) -> Option<String> {
                 entry.as_mut_ptr(),
                 buffer.as_mut_ptr().cast(),
                 buffer.len(),
-                &mut found,
+                &raw mut found,
             )
         };
         if status == libc::ERANGE && buffer.len() < 1 << 20 {

@@ -56,7 +56,7 @@ pub struct SidebarProps<'a> {
     pub density: Density,
 }
 
-pub fn view(props: SidebarProps<'_>) -> View<Message> {
+pub fn view(props: &SidebarProps<'_>) -> View<Message> {
     // Freeze telemetry generation while closed so closing slide keeps rendered content
     // without rebuilding on background ticks while hidden.
     let key = SidebarMemo {
@@ -107,7 +107,7 @@ fn build_sidebar(
     systemd_available: bool,
     palette: &Palette,
 ) -> View<Message> {
-    let slots = history.slots(range, interval_secs);
+    let slots = History::slots(range, interval_secs);
     let mut system_items: Vec<View<Message>> = vec![sidebar_item(
         "view-list-symbolic",
         tr!("page-processes"),
@@ -131,40 +131,53 @@ fn build_sidebar(
 
     let mut items: Vec<View<Message>> = Vec::new();
 
-    // CPU
     let cpu_points = history.cpu.recent(slots);
     let cpu_model = system
         .cpu_model
         .as_deref()
         .map(short_model)
         .unwrap_or_default();
-    let cpu_live = format::percent(system.cpu, 0);
     items.push(device_row(
         tr!("device-cpu"),
         cpu_model,
-        cpu_live,
+        format::percent(system.cpu, 0),
         graph::sparkline(cpu_points, None, 100.0, slots, palette.cpu, None),
         palette.cpu,
         *active == PageId::Cpu,
         Message::SelectPage(PageId::Cpu),
     ));
 
-    // Memory
     let mem_points = history.memory.recent(slots);
     let mem_pct = format::share(system.memory.used, system.memory.total);
-    let mem_sub = format::used_of(system.memory.used, system.memory.total);
-    let mem_live = format::percent(mem_pct, 0);
     items.push(device_row(
         tr!("device-memory"),
-        mem_sub,
-        mem_live,
+        format::used_of(system.memory.used, system.memory.total),
+        format::percent(mem_pct, 0),
         graph::sparkline(mem_points, None, 100.0, slots, palette.memory, None),
         palette.memory,
         *active == PageId::Memory,
         Message::SelectPage(PageId::Memory),
     ));
 
-    // Disks
+    push_disk_rows(system, history, active, slots, palette, &mut items);
+    push_network_rows(system, history, active, slots, palette, &mut items);
+    push_gpu_rows(system, history, active, slots, palette, &mut items);
+
+    sidebar([
+        (sidebar_title(tr!("nav-system")), system_items),
+        (sidebar_title(tr!("nav-performance")), items),
+    ])
+    .into()
+}
+
+fn push_disk_rows(
+    system: &System,
+    history: &History,
+    active: &PageId,
+    slots: usize,
+    palette: &Palette,
+    items: &mut Vec<View<Message>>,
+) {
     for disk in &system.disks {
         let read_pts = history
             .disk_read
@@ -180,14 +193,12 @@ fn build_sidebar(
         let subtitle = disk
             .model
             .as_deref()
-            .map(short_model)
-            .unwrap_or_else(|| format::size(disk.size));
-        let live = format::percent(disk.active, 0);
+            .map_or_else(|| format::size(disk.size), short_model);
         let page = PageId::Disk(disk.name.clone());
         items.push(device_row(
             disk.name.to_string(),
             subtitle,
-            live,
+            format::percent(disk.active, 0),
             graph::sparkline(
                 read_pts,
                 Some(write_pts),
@@ -201,8 +212,16 @@ fn build_sidebar(
             Message::SelectPage(page),
         ));
     }
+}
 
-    // Network interfaces
+fn push_network_rows(
+    system: &System,
+    history: &History,
+    active: &PageId,
+    slots: usize,
+    palette: &Palette,
+    items: &mut Vec<View<Message>>,
+) {
     for link in &system.links {
         let down_pts = history
             .net_down
@@ -243,8 +262,16 @@ fn build_sidebar(
             Message::SelectPage(page),
         ));
     }
+}
 
-    // GPUs
+fn push_gpu_rows(
+    system: &System,
+    history: &History,
+    active: &PageId,
+    slots: usize,
+    palette: &Palette,
+    items: &mut Vec<View<Message>>,
+) {
     for gpu in &system.gpus {
         let usage_pts = history
             .gpu_usage
@@ -254,8 +281,7 @@ fn build_sidebar(
         let model = gpu
             .name
             .as_deref()
-            .map(short_model)
-            .unwrap_or_else(|| gpu.slot.to_string());
+            .map_or_else(|| gpu.slot.to_string(), short_model);
         let live = if gpu.asleep {
             tr!("gpu-asleep")
         } else if let Some(usage) = gpu.usage {
@@ -276,12 +302,6 @@ fn build_sidebar(
             Message::SelectPage(page),
         ));
     }
-
-    sidebar([
-        (sidebar_title(tr!("nav-system")), system_items),
-        (sidebar_title(tr!("nav-performance")), items),
-    ])
-    .into()
 }
 
 fn device_row(

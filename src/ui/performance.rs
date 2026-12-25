@@ -30,13 +30,12 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
     let interval_secs = ctx.interval_secs;
     let narrow = ctx.narrow;
     let palette = ctx.palette;
-    let slots = history.slots(range, interval_secs);
+    let slots = History::slots(range, interval_secs);
     let points = history.cpu.recent(slots);
-    let subtitle = system
-        .cpu_model
-        .as_deref()
-        .map(str::to_owned)
-        .unwrap_or_else(|| tr!("cpu-cores", count = system.cores.len()));
+    let subtitle = system.cpu_model.as_deref().map_or_else(
+        || tr!("cpu-cores", count = system.cores.len()),
+        str::to_owned,
+    );
 
     let main_chart = graph::chart(
         &[GraphSeries {
@@ -89,7 +88,33 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
         page_sections.push(section(tr!("perf-logical-processors")).content(grid));
     }
 
-    // Stat cards
+    page_sections.push(section(tr!("action-details")).content(cpu_stats_grid(system)));
+
+    // Top CPU processes
+    if !processes.is_empty() {
+        let top: Vec<(&ProcessSample, String)> = top_five(
+            processes,
+            |p| (p.cpu >= 0.1).then_some(p.cpu),
+            f64::total_cmp,
+        )
+        .into_iter()
+        .map(|(p, cpu)| (p, format::percent(cpu, 1)))
+        .collect();
+        if !top.is_empty() {
+            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
+        }
+    }
+
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key("cpu")
+            .title(tr!("device-cpu")),
+        range,
+        narrow,
+    )
+}
+
+fn cpu_stats_grid(system: &System) -> View<Message> {
     let mut stats = vec![stat_card(
         tr!("perf-utilization"),
         format::percent(system.cpu, 1),
@@ -136,33 +161,10 @@ pub fn cpu_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Pa
             stats.push(stat_card(tr!("perf-uptime"), format::uptime(up), false));
         }
     }
-    let stats_grid = wrap_box(stats)
+    wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(150.0, 340.0);
-    page_sections.push(section(tr!("action-details")).content(stats_grid));
-
-    // Top CPU processes
-    if !processes.is_empty() {
-        let top: Vec<(&ProcessSample, String)> = top_five(
-            processes,
-            |p| (p.cpu >= 0.1).then_some(p.cpu),
-            f64::total_cmp,
-        )
-        .into_iter()
-        .map(|(p, cpu)| (p, format::percent(cpu, 1)))
-        .collect();
-        if !top.is_empty() {
-            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
-        }
-    }
-
-    with_range_controls(
-        Page::scrolled(sections(page_sections))
-            .key("cpu")
-            .title(tr!("device-cpu")),
-        range,
-        narrow,
-    )
+        .item_width(150.0, 340.0)
+        .into()
 }
 
 pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) -> Page<Message> {
@@ -173,7 +175,7 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
     let narrow = ctx.narrow;
     let palette = ctx.palette;
     let mem = &system.memory;
-    let slots = history.slots(range, interval_secs);
+    let slots = History::slots(range, interval_secs);
     let ram_pts = history.memory.recent(slots);
     let swap_pts = history.swap.recent(slots);
     let ram_pct = format::share(mem.used, mem.total);
@@ -224,6 +226,36 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
         mem.total as f64,
     );
 
+    let stats_grid = memory_stats_grid(system);
+
+    let mut page_sections: Vec<Section<Message>> = vec![
+        section(format::used_of(mem.used, mem.total)).content(main_chart),
+        section(tr!("perf-composition")).content(composition),
+        section(tr!("action-details")).content(stats_grid),
+    ];
+
+    if !processes.is_empty() {
+        let top: Vec<(&ProcessSample, String)> =
+            top_five(processes, |p| (p.memory > 0).then_some(p.memory), Ord::cmp)
+                .into_iter()
+                .map(|(p, mem)| (p, format::size(mem)))
+                .collect();
+        if !top.is_empty() {
+            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
+        }
+    }
+
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key("memory")
+            .title(tr!("device-memory")),
+        range,
+        narrow,
+    )
+}
+
+fn memory_stats_grid(system: &System) -> View<Message> {
+    let mem = &system.memory;
     let mut stats = vec![
         stat_card(
             tr!("perf-in-use"),
@@ -256,35 +288,10 @@ pub fn memory_page(ctx: &PerformanceContext<'_>, processes: &[ProcessSample]) ->
             ));
         }
     }
-
-    let stats_grid = wrap_box(stats)
+    wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(170.0, 340.0);
-
-    let mut page_sections: Vec<Section<Message>> = vec![
-        section(format::used_of(mem.used, mem.total)).content(main_chart),
-        section(tr!("perf-composition")).content(composition),
-        section(tr!("action-details")).content(stats_grid),
-    ];
-
-    if !processes.is_empty() {
-        let top: Vec<(&ProcessSample, String)> =
-            top_five(processes, |p| (p.memory > 0).then_some(p.memory), Ord::cmp)
-                .into_iter()
-                .map(|(p, mem)| (p, format::size(mem)))
-                .collect();
-        if !top.is_empty() {
-            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
-        }
-    }
-
-    with_range_controls(
-        Page::scrolled(sections(page_sections))
-            .key("memory")
-            .title(tr!("device-memory")),
-        range,
-        narrow,
-    )
+        .item_width(170.0, 340.0)
+        .into()
 }
 
 pub fn disk_page(ctx: &PerformanceContext<'_>, disk_name: &str) -> Page<Message> {
@@ -311,7 +318,7 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
     let interval_secs = ctx.interval_secs;
     let narrow = ctx.narrow;
     let palette = ctx.palette;
-    let slots = history.slots(range, interval_secs);
+    let slots = History::slots(range, interval_secs);
     let read_pts = history
         .disk_read
         .get(&disk.name)
@@ -353,6 +360,44 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
         ],
     );
 
+    let stats_grid = disk_stats_grid(disk);
+
+    let subtitle = disk
+        .model
+        .as_deref()
+        .map_or_else(|| format::size(disk.size), str::to_owned);
+
+    let mut page_sections: Vec<Section<Message>> = vec![
+        section(subtitle).content(main_chart),
+        section(tr!("action-details")).content(stats_grid),
+    ];
+
+    if let Some(all_fs) = &system.filesystems {
+        let matching: Vec<_> = all_fs
+            .iter()
+            .filter(|fs| fs.disks.iter().any(|d| d == &disk.name))
+            .cloned()
+            .collect();
+        let shown = if matching.is_empty() {
+            all_fs.clone()
+        } else {
+            matching
+        };
+        if !shown.is_empty() {
+            page_sections.push(file_systems_section(&shown));
+        }
+    }
+
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key(format!("disk-{}", disk.name))
+            .title(disk.name.to_string()),
+        range,
+        narrow,
+    )
+}
+
+fn disk_stats_grid(disk: &Disk) -> View<Message> {
     let mut stats = vec![
         stat_card(tr!("disk-read-speed"), format::rate(disk.read), false),
         stat_card(tr!("disk-write-speed"), format::rate(disk.written), false),
@@ -386,45 +431,10 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
             false,
         ));
     }
-
-    let stats_grid = wrap_box(stats)
+    wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(150.0, 340.0);
-
-    let subtitle = disk
-        .model
-        .as_deref()
-        .map(str::to_owned)
-        .unwrap_or_else(|| format::size(disk.size));
-
-    let mut page_sections: Vec<Section<Message>> = vec![
-        section(subtitle).content(main_chart),
-        section(tr!("action-details")).content(stats_grid),
-    ];
-
-    if let Some(all_fs) = &system.filesystems {
-        let matching: Vec<_> = all_fs
-            .iter()
-            .filter(|fs| fs.disks.iter().any(|d| d == &disk.name))
-            .cloned()
-            .collect();
-        let shown = if matching.is_empty() {
-            all_fs.clone()
-        } else {
-            matching
-        };
-        if !shown.is_empty() {
-            page_sections.push(file_systems_section(&shown));
-        }
-    }
-
-    with_range_controls(
-        Page::scrolled(sections(page_sections))
-            .key(format!("disk-{}", disk.name))
-            .title(disk.name.to_string()),
-        range,
-        narrow,
-    )
+        .item_width(150.0, 340.0)
+        .into()
 }
 
 pub fn network_page(ctx: &PerformanceContext<'_>, link_name: &str) -> Page<Message> {
@@ -450,7 +460,7 @@ fn network_page_view(ctx: &PerformanceContext<'_>, link: &Link) -> Page<Message>
     let interval_secs = ctx.interval_secs;
     let narrow = ctx.narrow;
     let palette = ctx.palette;
-    let slots = history.slots(range, interval_secs);
+    let slots = History::slots(range, interval_secs);
     let down_pts = history
         .net_down
         .get(&link.name)
@@ -573,7 +583,7 @@ fn gpu_page_view(
     let interval_secs = ctx.interval_secs;
     let narrow = ctx.narrow;
     let palette = ctx.palette;
-    let slots = history.slots(range, interval_secs);
+    let slots = History::slots(range, interval_secs);
     let usage_pts = history
         .gpu_usage
         .get(&gpu.slot)
@@ -616,8 +626,7 @@ fn gpu_page_view(
     let subtitle = gpu
         .name
         .as_deref()
-        .map(str::to_owned)
-        .unwrap_or_else(|| gpu.slot.to_string());
+        .map_or_else(|| gpu.slot.to_string(), str::to_owned);
 
     let mut page_sections: Vec<Section<Message>> = vec![section(subtitle).content(main_chart)];
 
@@ -633,6 +642,29 @@ fn gpu_page_view(
         page_sections.push(section(tr!("gpu-engines")).content(grid));
     }
 
+    page_sections.push(section(tr!("action-details")).content(gpu_stats_grid(gpu)));
+
+    if !processes.is_empty() {
+        let top: Vec<(&ProcessSample, String)> =
+            top_five(processes, |p| p.gpu.filter(|&g| g >= 0.1), f64::total_cmp)
+                .into_iter()
+                .map(|(p, gpu)| (p, format::percent(gpu, 0)))
+                .collect();
+        if !top.is_empty() {
+            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
+        }
+    }
+
+    with_range_controls(
+        Page::scrolled(sections(page_sections))
+            .key(format!("gpu-{}", gpu.slot))
+            .title(tr!("device-gpu")),
+        range,
+        narrow,
+    )
+}
+
+fn gpu_stats_grid(gpu: &Gpu) -> View<Message> {
     let mut stats = Vec::new();
     if let Some((used, total)) = gpu.memory {
         stats.push(stat_card(
@@ -658,30 +690,10 @@ fn gpu_page_view(
         stats.push(stat_card(tr!("gpu-fan"), format::rpm(rpm), false));
     }
     stats.push(stat_card(tr!("gpu-pci-slot"), gpu.slot.to_string(), true));
-
-    let stats_grid = wrap_box(stats)
+    wrap_box(stats)
         .grid_spacing(10.0, 10.0)
-        .item_width(160.0, 340.0);
-    page_sections.push(section(tr!("action-details")).content(stats_grid));
-
-    if !processes.is_empty() {
-        let top: Vec<(&ProcessSample, String)> =
-            top_five(processes, |p| p.gpu.filter(|&g| g >= 0.1), f64::total_cmp)
-                .into_iter()
-                .map(|(p, gpu)| (p, format::percent(gpu, 0)))
-                .collect();
-        if !top.is_empty() {
-            page_sections.push(top_processes_section(tr!("perf-top-processes"), &top));
-        }
-    }
-
-    with_range_controls(
-        Page::scrolled(sections(page_sections))
-            .key(format!("gpu-{}", gpu.slot))
-            .title(tr!("device-gpu")),
-        range,
-        narrow,
-    )
+        .item_width(160.0, 340.0)
+        .into()
 }
 
 const TOP_PROCESS_LIMIT: usize = 5;

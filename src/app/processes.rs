@@ -84,6 +84,7 @@ impl LocusApp {
         let section = tab.section();
         let pids = row.pids.clone();
         self.process_details_refreshed_at = Some((key_owned.clone(), tab, Instant::now()));
+        #[expect(unsafe_code, reason = "sysconf is only reached through libc")]
         // SAFETY: sysconf(_SC_CLK_TCK) is a read-only POSIX query.
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
         self.details_task = Some(self.sender.spawn_blocking(move || {
@@ -278,6 +279,20 @@ impl LocusApp {
                 self.refresh_process_details();
                 true
             }
+            Message::AskSignalProcess { .. }
+            | Message::SendSignalImmediate { .. }
+            | Message::SetNice { .. }
+            | Message::SetIdlePriority { .. }
+            | Message::ProcessSignaled { .. }
+            | Message::ProcessPriorityDone { .. }
+            | Message::ProcessDetailsLoaded(_, _, _)
+            | Message::CopyText(_, _) => self.apply_process_action_message(message),
+            _ => unreachable!(),
+        }
+    }
+
+    fn apply_process_action_message(&mut self, message: Message) -> bool {
+        match message {
             Message::AskSignalProcess { pids, name, signal } => {
                 self.confirm = Some(ConfirmAction::SignalProcess { pids, name, signal });
                 true
@@ -333,21 +348,7 @@ impl LocusApp {
                 vanished,
                 denied,
             } => {
-                let toast = if denied {
-                    tr!("signal-permission-denied", name = &name)
-                } else if sent == 0 && vanished > 0 {
-                    tr!("signal-not-running", name = &name)
-                } else {
-                    match signal {
-                        libc::SIGKILL => tr!("signal-killed", name = &name),
-                        libc::SIGTERM => tr!("signal-ended", name = &name),
-                        libc::SIGSTOP => tr!("signal-stopped", name = &name),
-                        libc::SIGCONT => tr!("signal-continued", name = &name),
-                        _ => tr!("signal-sent", name = &name),
-                    }
-                };
-                self.sender.toast(toast);
-                self.trigger_sample();
+                self.handle_process_signaled(&name, signal, sent, vanished, denied);
                 false
             }
             Message::ProcessPriorityDone { is_policy, ok } => {
@@ -382,5 +383,30 @@ impl LocusApp {
             }
             _ => unreachable!(),
         }
+    }
+
+    fn handle_process_signaled(
+        &mut self,
+        name: &str,
+        signal: i32,
+        sent: usize,
+        vanished: usize,
+        denied: bool,
+    ) {
+        let toast = if denied {
+            tr!("signal-permission-denied", name = name)
+        } else if sent == 0 && vanished > 0 {
+            tr!("signal-not-running", name = name)
+        } else {
+            match signal {
+                libc::SIGKILL => tr!("signal-killed", name = name),
+                libc::SIGTERM => tr!("signal-ended", name = name),
+                libc::SIGSTOP => tr!("signal-stopped", name = name),
+                libc::SIGCONT => tr!("signal-continued", name = name),
+                _ => tr!("signal-sent", name = name),
+            }
+        };
+        self.sender.toast(toast);
+        self.trigger_sample();
     }
 }

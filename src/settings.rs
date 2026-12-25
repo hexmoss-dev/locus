@@ -1,4 +1,4 @@
-//! Persistent application preferences stored as a freedesktop KeyFile under
+//! Persistent application preferences stored as a freedesktop `KeyFile` under
 //! `$XDG_CONFIG_HOME/org.hexmoss.Locus/settings.conf`.
 
 use crate::config;
@@ -235,7 +235,9 @@ impl SettingsWriter {
             self.worker = Some(thread::spawn(move || writer_loop(&path, &shared)));
         }
         let (lock, wake) = &*self.shared;
-        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.pending = Some(settings);
         state.deadline = Some(Instant::now() + delay);
         wake.notify_one();
@@ -249,7 +251,9 @@ impl Drop for SettingsWriter {
         };
         let (lock, wake) = &*self.shared;
         {
-            let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.closed = true;
             wake.notify_one();
         }
@@ -259,7 +263,9 @@ impl Drop for SettingsWriter {
 
 fn writer_loop(path: &Path, shared: &(Mutex<WriterState>, Condvar)) {
     let (lock, wake) = shared;
-    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     loop {
         if let Some(deadline) = state.deadline
             && !state.closed
@@ -268,7 +274,7 @@ fn writer_loop(path: &Path, shared: &(Mutex<WriterState>, Condvar)) {
             if now < deadline {
                 let (next, _) = wake
                     .wait_timeout(state, deadline - now)
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 state = next;
                 continue;
             }
@@ -277,13 +283,17 @@ fn writer_loop(path: &Path, shared: &(Mutex<WriterState>, Condvar)) {
             state.deadline = None;
             drop(state);
             settings.save_to(path);
-            state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            state = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             continue;
         }
         if state.closed {
             break;
         }
-        state = wake.wait(state).unwrap_or_else(|e| e.into_inner());
+        state = wake
+            .wait(state)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
     }
 }
 

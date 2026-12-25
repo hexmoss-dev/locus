@@ -75,11 +75,11 @@ pub fn filter_and_sort(
     Rc::from(out)
 }
 
-pub fn page(props: ServicesProps<'_>) -> Page<Message> {
-    let pinned_block = build_pinned_block(&props);
+pub fn page(props: &ServicesProps<'_>) -> Page<Message> {
+    let pinned_block = build_pinned_block(props);
     let has_pinned = pinned_block.is_some();
     let table_top = if has_pinned { 0.0 } else { props.top_clearance };
-    let body = build_body(&props, table_top);
+    let body = build_body(props, table_top);
     let content: View<Message> = column![..pinned_block, body.expand()].expand().into();
 
     let mut page = Page::new(content)
@@ -89,7 +89,7 @@ pub fn page(props: ServicesProps<'_>) -> Page<Message> {
     if has_pinned {
         page = page.scrolled_past_top(false);
     }
-    attach_controls(page, &props)
+    attach_controls(page, props)
 }
 
 fn build_pinned_block(props: &ServicesProps<'_>) -> Option<View<Message>> {
@@ -217,6 +217,60 @@ fn attach_controls(mut page: Page<Message>, props: &ServicesProps<'_>) -> Page<M
     page.action(filter_dd).action(search_btn)
 }
 
+fn service_cell(item: &ServiceRow, col: ServiceSortColumn) -> View<Message> {
+    match col {
+        ServiceSortColumn::Name => column![
+            label(item.state.name.trim_end_matches(".service"))
+                .font(Font::BODY)
+                .ellipsize()
+                .align(Align::Start, Align::Center),
+            label(item.state.description.clone())
+                .font(Font::SMALL)
+                .opacity(DIM)
+                .ellipsize()
+                .align(Align::Start, Align::Center),
+        ]
+        .spacing(1.0)
+        .align(Align::Fill, Align::Center)
+        .into(),
+        ServiceSortColumn::State => {
+            let kind = match item.state.active.as_str() {
+                "active" => BadgeKind::Success,
+                "failed" => BadgeKind::Error,
+                "activating" | "deactivating" => BadgeKind::Warning,
+                _ => BadgeKind::Neutral,
+            };
+            let text = if item.state.sub.is_empty() || item.state.sub == "dead" {
+                item.state.active.clone()
+            } else {
+                format!("{} ({})", item.state.active, item.state.sub)
+            };
+            badge(text, kind).align(Align::Start, Align::Center)
+        }
+        ServiceSortColumn::Startup => label(if item.state.file_state.is_empty() {
+            "—".to_owned()
+        } else {
+            item.state.file_state.clone()
+        })
+        .font(Font::SMALL)
+        .opacity(DIM)
+        .ellipsize()
+        .align(Align::Start, Align::Center)
+        .into(),
+        ServiceSortColumn::Memory => {
+            let text = if item.memory == 0 {
+                "—".to_owned()
+            } else {
+                format::size(item.memory)
+            };
+            label(text)
+                .font(Font::BODY.tabular())
+                .align(Align::End, Align::Center)
+                .into()
+        }
+    }
+}
+
 fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
     let mut col_kinds = vec![ServiceSortColumn::Name, ServiceSortColumn::State];
     let mut columns = vec![
@@ -258,61 +312,11 @@ fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
         let Some(item) = rows_cells.get(row_idx) else {
             return label("").into();
         };
-        match col_kinds_for_cells
+        let col = col_kinds_for_cells
             .get(col_idx)
             .copied()
-            .unwrap_or(ServiceSortColumn::Name)
-        {
-            ServiceSortColumn::Name => column![
-                label(item.state.name.trim_end_matches(".service"))
-                    .font(Font::BODY)
-                    .ellipsize()
-                    .align(Align::Start, Align::Center),
-                label(item.state.description.clone())
-                    .font(Font::SMALL)
-                    .opacity(DIM)
-                    .ellipsize()
-                    .align(Align::Start, Align::Center),
-            ]
-            .spacing(1.0)
-            .align(Align::Fill, Align::Center)
-            .into(),
-            ServiceSortColumn::State => {
-                let kind = match item.state.active.as_str() {
-                    "active" => BadgeKind::Success,
-                    "failed" => BadgeKind::Error,
-                    "activating" | "deactivating" => BadgeKind::Warning,
-                    _ => BadgeKind::Neutral,
-                };
-                let text = if item.state.sub.is_empty() || item.state.sub == "dead" {
-                    item.state.active.clone()
-                } else {
-                    format!("{} ({})", item.state.active, item.state.sub)
-                };
-                badge(text, kind).align(Align::Start, Align::Center)
-            }
-            ServiceSortColumn::Startup => label(if item.state.file_state.is_empty() {
-                "—".to_owned()
-            } else {
-                item.state.file_state.clone()
-            })
-            .font(Font::SMALL)
-            .opacity(DIM)
-            .ellipsize()
-            .align(Align::Start, Align::Center)
-            .into(),
-            ServiceSortColumn::Memory => {
-                let text = if item.memory == 0 {
-                    "—".to_owned()
-                } else {
-                    format::size(item.memory)
-                };
-                label(text)
-                    .font(Font::BODY.tabular())
-                    .align(Align::End, Align::Center)
-                    .into()
-            }
-        }
+            .unwrap_or(ServiceSortColumn::Name);
+        service_cell(item, col)
     })
     .row_height(42.0)
     .sorted(visual_sort, move |sorted| {

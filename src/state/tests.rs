@@ -105,14 +105,14 @@ fn series_recent_matches_window_across_ring_wraparound() {
 
 fn tree_sample(
     pid: u32,
-    ppid: u32,
+    parent_pid: u32,
     name: &str,
     cpu: f64,
     app: Option<Arc<crate::sampler::App>>,
 ) -> ProcessSample {
     ProcessSample {
         pid,
-        ppid,
+        ppid: parent_pid,
         start_time: 10,
         uid: 1000,
         user: Arc::from("alice"),

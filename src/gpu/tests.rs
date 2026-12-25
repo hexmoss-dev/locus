@@ -47,7 +47,12 @@ fn a_card_asleep_is_left_asleep() {
     ] {
         fs::write(device.join(file), value).unwrap();
     }
-    let card = Card::from_device(&device, Arc::from("0000:2d:00.0"), None, Some(hwmon));
+    let card = Card::from_device(
+        &device,
+        Arc::from("0000:2d:00.0"),
+        None,
+        Some(hwmon.as_path()),
+    );
     let mut scratch = String::new();
 
     let awake = card.read(false, &mut scratch);

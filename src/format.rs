@@ -19,6 +19,7 @@ pub fn percent(value: f64, decimals: usize) -> String {
 }
 
 /// The decimal separator of the locale.
+#[expect(unsafe_code, reason = "localeconv is only reached through libc")]
 fn decimal_point() -> &'static str {
     static POINT: OnceLock<String> = OnceLock::new();
     POINT.get_or_init(|| {
@@ -61,7 +62,7 @@ fn size_in(bytes: u64, binary: bool) -> String {
         value /= base;
         unit = next;
     }
-    let decimals = if value >= 100.0 { 0 } else { 1 };
+    let decimals = usize::from(value < 100.0);
     format!("{}\u{a0}{unit}", number(value, decimals))
 }
 

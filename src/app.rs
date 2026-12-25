@@ -20,7 +20,7 @@ use crate::state::{
     ServiceSortColumn,
 };
 use crate::systemd::{self, BootTimes, Scope as ServiceScope, ServiceDetails};
-use meridian_toolkit::{App, Body, Context, Sender, Subscription, Task, Timer};
+use meridian_toolkit::{App, Body, Context, Sender, Subscription, Task, Timer, WindowGeometry};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -118,6 +118,7 @@ impl LocusApp {
         settings_writer: SettingsWriter,
     ) -> Self {
         format::set_binary(settings.binary_units);
+        #[expect(unsafe_code, reason = "geteuid is only reached through libc")]
         // SAFETY: geteuid is always safe to call and returns the process's effective UID.
         let my_uid = unsafe { libc::geteuid() };
         let systemd_available = systemd::is_running();
@@ -237,6 +238,13 @@ impl LocusApp {
         }
     }
 
+    #[cfg_attr(
+        not(feature = "demo"),
+        expect(
+            clippy::unused_self,
+            reason = "inspects self.source when the demo feature is enabled"
+        )
+    )]
     fn is_demo(&self) -> bool {
         #[cfg(feature = "demo")]
         {
@@ -286,7 +294,9 @@ impl LocusApp {
             SampleSource::Live(sampler) => {
                 let sampler = Arc::clone(sampler);
                 self.sample_task = Some(self.sender.spawn_blocking(move || {
-                    let mut guard = sampler.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut guard = sampler
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let sampler = guard.get_or_insert_with(Sampler::new);
                     Message::SnapshotArrived(Box::new(sampler.sample(scope)))
                 }));
@@ -295,7 +305,9 @@ impl LocusApp {
             SampleSource::Demo(demo) => {
                 let demo = Arc::clone(demo);
                 self.sample_task = Some(self.sender.spawn_blocking(move || {
-                    let mut guard = demo.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut guard = demo
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     Message::SnapshotArrived(Box::new(guard.sample(scope)))
                 }));
             }
@@ -329,70 +341,56 @@ impl LocusApp {
         }
     }
 
-    fn apply_message(&mut self, message: Message) -> bool {
+    fn select_page(&mut self, page: &PageId) -> bool {
+        if self.active_page == *page {
+            return false;
+        }
+        self.active_page = page.clone();
+        match page {
+            PageId::Services if self.service_rows.is_empty() || self.services_due() => {
+                self.refresh_services();
+            }
+            PageId::Startup if !self.startup_loaded => {
+                self.refresh_startup();
+            }
+            _ => {}
+        }
+        self.trigger_sample();
+        true
+    }
+
+    fn apply_window_changed(&mut self, geom: &WindowGeometry) -> bool {
+        let was_suspended = self.suspended;
+        let prev_interval = self.current_interval();
+        self.suspended = geom.state.suspended;
+        let prev = (
+            self.settings.window_width,
+            self.settings.window_height,
+            self.settings.window_maximized,
+        );
+        if !geom.state.maximized && geom.width >= 360.0 && geom.height >= 294.0 {
+            self.settings.window_width = geom.width.round() as u32;
+            self.settings.window_height = geom.height.round() as u32;
+        }
+        self.settings.window_maximized = geom.state.maximized;
+        if prev
+            != (
+                self.settings.window_width,
+                self.settings.window_height,
+                self.settings.window_maximized,
+            )
+        {
+            self.save_settings_debounced();
+        }
+        if was_suspended && !self.suspended {
+            self.trigger_sample();
+            return true;
+        }
+        self.current_interval() != prev_interval
+    }
+
+    fn apply_details_message(&mut self, message: Message) -> bool {
         match message {
-            Message::SelectPage(page) => {
-                if self.active_page == page {
-                    return false;
-                }
-                self.active_page = page.clone();
-                match page {
-                    PageId::Services if self.service_rows.is_empty() || self.services_due() => {
-                        self.refresh_services();
-                    }
-                    PageId::Startup if !self.startup_loaded => {
-                        self.refresh_startup();
-                    }
-                    _ => {}
-                }
-                self.trigger_sample();
-                true
-            }
-            Message::SnapshotArrived(snapshot) => {
-                self.handle_snapshot(*snapshot);
-                !self.suspended
-            }
-            Message::Tick => {
-                self.trigger_sample();
-                if self.active_page == PageId::Services
-                    && !self.suspended
-                    && !self.services_loading
-                    && self.services_due()
-                {
-                    self.refresh_services();
-                    self.refresh_service_details(false);
-                }
-                false
-            }
-            Message::WindowChanged(geom) => {
-                let was_suspended = self.suspended;
-                let prev_interval = self.current_interval();
-                self.suspended = geom.state.suspended;
-                let prev = (
-                    self.settings.window_width,
-                    self.settings.window_height,
-                    self.settings.window_maximized,
-                );
-                if !geom.state.maximized && geom.width >= 360.0 && geom.height >= 294.0 {
-                    self.settings.window_width = geom.width.round() as u32;
-                    self.settings.window_height = geom.height.round() as u32;
-                }
-                self.settings.window_maximized = geom.state.maximized;
-                if prev
-                    != (
-                        self.settings.window_width,
-                        self.settings.window_height,
-                        self.settings.window_maximized,
-                    )
-                {
-                    self.save_settings_debounced();
-                }
-                if was_suspended && !self.suspended {
-                    self.trigger_sample();
-                    return true;
-                }
-                self.current_interval() != prev_interval
-            }
             Message::ToggleDetails => {
                 self.details_open = !self.details_open;
                 if self.details_open {
@@ -426,6 +424,34 @@ impl LocusApp {
                 }
                 true
             }
+            _ => unreachable!(),
+        }
+    }
+
+    fn apply_message(&mut self, message: Message) -> bool {
+        match message {
+            Message::SelectPage(page) => self.select_page(&page),
+            Message::SnapshotArrived(snapshot) => {
+                self.handle_snapshot(*snapshot);
+                !self.suspended
+            }
+            Message::Tick => {
+                self.trigger_sample();
+                if self.active_page == PageId::Services
+                    && !self.suspended
+                    && !self.services_loading
+                    && self.services_due()
+                {
+                    self.refresh_services();
+                    self.refresh_service_details(false);
+                }
+                false
+            }
+            Message::WindowChanged(geom) => self.apply_window_changed(&geom),
+            Message::ToggleDetails
+            | Message::OpenProcessDetails(_)
+            | Message::OpenServiceDetails(_)
+            | Message::SetDetailsTab(_) => self.apply_details_message(message),
 
             // Processes
             Message::SetArrangement(_)
@@ -483,12 +509,12 @@ impl LocusApp {
             | Message::SetBinaryUnits(_)
             | Message::SetShowAllProcesses(_)
             | Message::ConfirmProceed
-            | Message::ConfirmCancel => self.apply_settings_or_confirm_message(message),
+            | Message::ConfirmCancel => self.apply_settings_or_confirm_message(&message),
         }
     }
 
-    fn apply_settings_or_confirm_message(&mut self, message: Message) -> bool {
-        match message {
+    fn apply_settings_or_confirm_message(&mut self, message: &Message) -> bool {
+        match *message {
             Message::SetGraphRange(range) => {
                 if self.settings.graph_range == range {
                     return false;

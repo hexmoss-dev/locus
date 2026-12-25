@@ -65,7 +65,9 @@ impl Scope {
             Scope::User => &SESSION_BUS,
         };
         {
-            let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+            let guard = slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(conn) = guard.as_ref()
                 && !conn.is_closed()
             {
@@ -76,7 +78,9 @@ impl Scope {
             Scope::System => Connection::system(),
             Scope::User => Connection::session(),
         }?;
-        let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = Some(fresh.clone());
         Ok(fresh)
     }
@@ -163,10 +167,10 @@ pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, SystemdError> {
         services.insert(
             name.clone(),
             ServiceState {
-                description,
-                sub,
                 name,
+                description,
                 active,
+                sub,
                 file_state,
             },
         );
@@ -203,6 +207,10 @@ pub fn read_usage(scope: Scope) -> HashMap<String, u64> {
     usage
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "systemd cgroup slice and service suffixes are always lowercase"
+)]
 fn add_usage(
     directory: &Path,
     scope: Scope,

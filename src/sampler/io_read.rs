@@ -12,6 +12,10 @@ pub(super) const MAX_READ_BYTES: usize = 16 * 1024 * 1024;
 
 /// Reads a file of /proc or /sys to EOF without asking for its size, which virtual files
 /// report as zero.
+#[expect(
+    unsafe_code,
+    reason = "fills string buffer directly and validates UTF-8 before returning"
+)]
 pub(super) fn read_text(path: impl AsRef<Path>, into: &mut String) -> io::Result<()> {
     into.clear();
     let file = File::open(path)?;
@@ -25,6 +29,10 @@ pub(super) fn read_text(path: impl AsRef<Path>, into: &mut String) -> io::Result
     read.and(Err(io::ErrorKind::InvalidData.into()))
 }
 
+#[expect(
+    unsafe_code,
+    reason = "reads directly into spare capacity through libc::read"
+)]
 pub(super) fn read_to_eof(
     fd: BorrowedFd<'_>,
     bytes: &mut Vec<u8>,

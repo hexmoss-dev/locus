@@ -269,12 +269,14 @@ pub fn remove(entry: &Entry) -> io::Result<()> {
 /// The service systemd makes of an entry where the session is started by it; a dash in the id
 /// is escaped, like any character a unit's instance name cannot hold.
 pub fn unit_of(id: &str) -> String {
+    use std::fmt::Write as _;
+
     let mut escaped = String::new();
     for byte in id.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':') {
             escaped.push(char::from(byte));
         } else {
-            escaped.push_str(&format!("\\x{byte:02x}"));
+            let _ = write!(escaped, "\\x{byte:02x}");
         }
     }
     format!("app-{escaped}@autostart.service")

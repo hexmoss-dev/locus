@@ -90,6 +90,15 @@ impl LocusApp {
         self.service_rows.iter().find(|r| r.state.name == name)
     }
 
+    fn rebuild_visible_services(&mut self) {
+        self.service_visible = services::filter_and_sort(
+            &self.service_rows,
+            self.service_filter,
+            &self.service_search_query,
+            self.service_sort,
+        );
+    }
+
     pub(super) fn apply_service_message(&mut self, message: Message) -> bool {
         match message {
             Message::SetServiceScope(scope) => {
@@ -109,24 +118,14 @@ impl LocusApp {
                     return false;
                 }
                 self.service_filter = filter;
-                self.service_visible = services::filter_and_sort(
-                    &self.service_rows,
-                    self.service_filter,
-                    &self.service_search_query,
-                    self.service_sort,
-                );
+                self.rebuild_visible_services();
                 true
             }
             Message::ToggleServiceSearch => {
                 self.service_search_open = !self.service_search_open;
                 if !self.service_search_open && !self.service_search_query.is_empty() {
                     self.service_search_query.clear();
-                    self.service_visible = services::filter_and_sort(
-                        &self.service_rows,
-                        self.service_filter,
-                        &self.service_search_query,
-                        self.service_sort,
-                    );
+                    self.rebuild_visible_services();
                 }
                 true
             }
@@ -135,12 +134,7 @@ impl LocusApp {
                     return false;
                 }
                 self.service_search_query = query;
-                self.service_visible = services::filter_and_sort(
-                    &self.service_rows,
-                    self.service_filter,
-                    &self.service_search_query,
-                    self.service_sort,
-                );
+                self.rebuild_visible_services();
                 true
             }
             Message::ServiceSortChanged(sort) => {
@@ -148,12 +142,7 @@ impl LocusApp {
                     return false;
                 }
                 self.service_sort = sort;
-                self.service_visible = services::filter_and_sort(
-                    &self.service_rows,
-                    self.service_filter,
-                    &self.service_search_query,
-                    self.service_sort,
-                );
+                self.rebuild_visible_services();
                 true
             }
             Message::ServiceRowPressed(idx) | Message::ServiceRowStepped(idx) => {
@@ -167,6 +156,12 @@ impl LocusApp {
                 self.refresh_service_details(true);
                 true
             }
+            other => self.apply_service_async_message(other),
+        }
+    }
+
+    fn apply_service_async_message(&mut self, message: Message) -> bool {
+        match message {
             Message::ServicesLoaded(scope, result) => {
                 if scope != self.service_scope {
                     return false;
@@ -176,12 +171,7 @@ impl LocusApp {
                     Ok(rows) => {
                         self.services_error = None;
                         self.service_rows = rows;
-                        self.service_visible = services::filter_and_sort(
-                            &self.service_rows,
-                            self.service_filter,
-                            &self.service_search_query,
-                            self.service_sort,
-                        );
+                        self.rebuild_visible_services();
                     }
                     Err(err) => {
                         self.services_error = Some(err.to_string());

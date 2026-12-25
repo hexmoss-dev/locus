@@ -23,67 +23,16 @@ pub struct StartupProps<'a> {
     pub slowest: &'a [(String, Duration)],
 }
 
-pub fn page(props: StartupProps<'_>) -> Page<Message> {
-    let boot_label = props
-        .boot
-        .map(|b| {
-            format!(
-                "{}: {}",
-                tr!("startup-boot-time"),
-                format::seconds(b.total().as_secs_f64())
-            )
-        })
-        .unwrap_or_else(|| tr!("startup-boot-time"));
-
+pub fn page(props: &StartupProps<'_>) -> Page<Message> {
     let add_btn = button(tr!("startup-add-app"))
         .suggested()
         .on_press(Message::OpenAddAppDialog);
 
     let mut page_sections: Vec<Section<Message>> = Vec::new();
-
-    if let Some(boot) = props.boot {
-        let mut cards = Vec::new();
-        if !boot.firmware.is_zero() {
-            cards.push(stat_card(
-                tr!("boot-firmware"),
-                format::seconds(boot.firmware.as_secs_f64()),
-                false,
-            ));
-        }
-        if !boot.loader.is_zero() {
-            cards.push(stat_card(
-                tr!("boot-loader"),
-                format::seconds(boot.loader.as_secs_f64()),
-                false,
-            ));
-        }
-        if !boot.kernel.is_zero() {
-            cards.push(stat_card(
-                tr!("boot-kernel"),
-                format::seconds(boot.kernel.as_secs_f64()),
-                false,
-            ));
-        }
-        if !boot.system.is_zero() {
-            cards.push(stat_card(
-                tr!("nav-system"),
-                format::seconds(boot.system.as_secs_f64()),
-                false,
-            ));
-        }
-        if !boot.session.is_zero() {
-            cards.push(stat_card(
-                tr!("boot-session"),
-                format::seconds(boot.session.as_secs_f64()),
-                false,
-            ));
-        }
-        if !cards.is_empty() {
-            let grid = wrap_box(cards)
-                .grid_spacing(10.0, 10.0)
-                .item_width(130.0, 340.0);
-            page_sections.push(section(boot_label).content(grid));
-        }
+    if let Some(boot) = props.boot
+        && let Some(section_view) = boot_section(boot)
+    {
+        page_sections.push(section_view);
     }
 
     if props.entries.is_empty() {
@@ -97,46 +46,7 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
         let rows: Vec<View<Message>> = props
             .entries
             .iter()
-            .map(|entry| {
-                let entry_for_toggle = entry.clone();
-                let mut sub_parts = Vec::new();
-                if let Some(dur) = props.start_times.get(&entry.id) {
-                    sub_parts.push(format::seconds(dur.as_secs_f64()));
-                }
-                if entry.in_system_folder {
-                    sub_parts.push(tr!("nav-system"));
-                }
-                let mut sw = switch_row(
-                    entry.name.clone(),
-                    entry.enabled,
-                    Message::ToggleStartupEntry(entry_for_toggle, !entry.enabled),
-                );
-                if !sub_parts.is_empty() {
-                    sw = sw.subtitle(sub_parts.join(" · "));
-                }
-                let icon_view = app_icon::<Message>(entry.icon.as_deref(), 28.0).margin(Insets {
-                    left: 12.0,
-                    ..Insets::default()
-                });
-                if entry.in_user_folder && !entry.in_system_folder {
-                    let remove_btn = icon_button("user-trash-symbolic", tr!("action-remove"))
-                        .flat()
-                        .on_press(Message::AskRemoveStartup(entry.clone()));
-                    row![icon_view, View::from(sw).expand_width(), remove_btn]
-                        .spacing(6.0)
-                        .align(Align::Fill, Align::Center)
-                        .padding(Insets {
-                            right: 8.0,
-                            ..Insets::default()
-                        })
-                        .into()
-                } else {
-                    row![icon_view, View::from(sw).expand_width()]
-                        .spacing(6.0)
-                        .align(Align::Fill, Align::Center)
-                        .into()
-                }
-            })
+            .map(|entry| startup_entry_row(entry, props.start_times))
             .collect();
         page_sections.push(section(tr!("startup-apps")).rows(rows));
     }
@@ -162,6 +72,101 @@ pub fn page(props: StartupProps<'_>) -> Page<Message> {
         .key("startup")
         .title(tr!("page-startup"))
         .action(add_btn)
+}
+
+fn boot_section(boot: &BootTimes) -> Option<Section<Message>> {
+    let mut cards = Vec::new();
+    if !boot.firmware.is_zero() {
+        cards.push(stat_card(
+            tr!("boot-firmware"),
+            format::seconds(boot.firmware.as_secs_f64()),
+            false,
+        ));
+    }
+    if !boot.loader.is_zero() {
+        cards.push(stat_card(
+            tr!("boot-loader"),
+            format::seconds(boot.loader.as_secs_f64()),
+            false,
+        ));
+    }
+    if !boot.kernel.is_zero() {
+        cards.push(stat_card(
+            tr!("boot-kernel"),
+            format::seconds(boot.kernel.as_secs_f64()),
+            false,
+        ));
+    }
+    if !boot.system.is_zero() {
+        cards.push(stat_card(
+            tr!("nav-system"),
+            format::seconds(boot.system.as_secs_f64()),
+            false,
+        ));
+    }
+    if !boot.session.is_zero() {
+        cards.push(stat_card(
+            tr!("boot-session"),
+            format::seconds(boot.session.as_secs_f64()),
+            false,
+        ));
+    }
+    if cards.is_empty() {
+        return None;
+    }
+    let boot_label = format!(
+        "{}: {}",
+        tr!("startup-boot-time"),
+        format::seconds(boot.total().as_secs_f64())
+    );
+    let grid = wrap_box(cards)
+        .grid_spacing(10.0, 10.0)
+        .item_width(130.0, 340.0);
+    Some(section(boot_label).content(grid))
+}
+
+fn startup_entry_row(
+    entry: &autostart::Entry,
+    start_times: &HashMap<String, Duration>,
+) -> View<Message> {
+    let entry_for_toggle = entry.clone();
+    let mut sub_parts = Vec::new();
+    if let Some(dur) = start_times.get(&entry.id) {
+        sub_parts.push(format::seconds(dur.as_secs_f64()));
+    }
+    if entry.in_system_folder {
+        sub_parts.push(tr!("nav-system"));
+    }
+    let mut sw = switch_row(
+        entry.name.clone(),
+        entry.enabled,
+        Message::ToggleStartupEntry(entry_for_toggle, !entry.enabled),
+    );
+    if !sub_parts.is_empty() {
+        sw = sw.subtitle(sub_parts.join(" · "));
+    }
+    let icon_view = app_icon::<Message>(entry.icon.as_deref(), 28.0).margin(Insets {
+        left: 12.0,
+        ..Insets::default()
+    });
+    if entry.in_user_folder && !entry.in_system_folder {
+        let remove_btn = icon_button("user-trash-symbolic", tr!("action-remove"))
+            .flat()
+            .on_press(Message::AskRemoveStartup(entry.clone()));
+        row![icon_view, View::from(sw).expand_width(), remove_btn]
+            .spacing(6.0)
+            .align(Align::Fill, Align::Center)
+            .padding(Insets {
+                right: 8.0,
+                ..Insets::default()
+            })
+            .into()
+    } else {
+        row![icon_view, View::from(sw).expand_width()]
+            .spacing(6.0)
+            .align(Align::Fill, Align::Center)
+            .into()
+    }
 }
 
 /// Modal dialog listing installed desktop apps to add to session autostart.

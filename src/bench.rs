@@ -1,6 +1,11 @@
 //! What a reading costs, with and without the processes, measured against a load the
 //! benchmark starts itself so that numbers from different machines compare: `just bench`.
 
+#![expect(
+    unsafe_code,
+    reason = "benchmark wraps the global allocator and calls libc timing APIs"
+)]
+
 use crate::sampler::{Focus, Sampler, Scope};
 use std::alloc::{GlobalAlloc, Layout};
 use std::os::unix::process::CommandExt;
@@ -99,7 +104,7 @@ fn thread_time() -> f64 {
         tv_nsec: 0,
     };
     // SAFETY: clock_gettime writes a timespec into `time`, which lives through the call.
-    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
     time.tv_sec as f64 * 1e6 + time.tv_nsec as f64 / 1e3
 }
 

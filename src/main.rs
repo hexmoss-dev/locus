@@ -22,8 +22,11 @@ use settings::Settings;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[expect(unsafe_code, reason = "setlocale is only reached through libc")]
     // SAFETY: first call in main before spawning any threads; enables localeconv() decimal points.
-    unsafe { libc::setlocale(libc::LC_NUMERIC, c"".as_ptr()) };
+    unsafe {
+        libc::setlocale(libc::LC_NUMERIC, c"".as_ptr());
+    }
 
     #[cfg(feature = "demo")]
     let demo_mode = std::env::args().skip(1).any(|arg| arg == "--demo");
