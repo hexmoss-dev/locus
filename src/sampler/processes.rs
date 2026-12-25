@@ -26,6 +26,10 @@ const GPU_CLIENTS_RESCANNED: u64 = 5;
 /// is the same, in case one was closed and a client opened in its place.
 const GPU_CLIENTS_KEPT: u64 = 30;
 
+/// Caps `/proc/<pid>/cmdline` and `/proc/<pid>/environ` reads so processes with
+/// multi-megabyte arguments or environments cannot bloat the persistent scratch buffer.
+pub(super) const MAX_PROC_BYTES: u64 = 64 * 1024;
+
 /// Nanoseconds each kind of engine spent on a process's work, by card and engine, with how
 /// many engines of the kind there are.
 type Engines = HashMap<String, (u64, u64)>;
@@ -44,7 +48,7 @@ pub(super) struct Tracked {
     fds_looked: u64,
     fds_denied: bool,
     name: Arc<str>,
-    command: Arc<str>,
+    pub(super) command: Arc<str>,
     uid: u32,
     user: Arc<str>,
     app: Option<Arc<App>>,
@@ -324,8 +328,20 @@ fn read_process_gpu(
     }
 }
 
+fn read_proc_bytes(path: &str, bytes: &mut Vec<u8>) -> io::Result<()> {
+    bytes.clear();
+    let result = File::open(path).and_then(|file| {
+        file.take(MAX_PROC_BYTES).read_to_end(bytes)?;
+        Ok(())
+    });
+    if result.is_err() {
+        bytes.clear();
+    }
+    result
+}
+
 /// What stays the same for the life of a process, read when it is first seen.
-fn track(
+pub(super) fn track(
     prefix: usize,
     stat: &procfs::Stat<'_>,
     path: &mut String,
@@ -335,9 +351,8 @@ fn track(
 ) -> Option<Tracked> {
     read_text(proc_file(path, prefix, "status"), text).ok()?;
     let uid = procfs::parse_status_uid(text)?;
-    bytes.clear();
-    if let Ok(mut file) = File::open(proc_file(path, prefix, "cmdline")) {
-        file.read_to_end(bytes).ok();
+    if read_proc_bytes(proc_file(path, prefix, "cmdline"), bytes).is_err() {
+        bytes.clear();
     }
     let user = users
         .entry(uid)
@@ -457,7 +472,7 @@ fn add_client(
 
 /// The app a process is part of: the one its unit is named after, else the desktop file
 /// recorded in `GIO_LAUNCHED_DESKTOP_FILE`, else a visible desktop entry matching its program.
-fn app_of(
+pub(super) fn app_of(
     prefix: usize,
     program: &str,
     path: &mut String,
@@ -477,11 +492,7 @@ fn app_of(
         }
     }
     // Only its owner, and root, may read the environment of a process.
-    bytes.clear();
-    File::open(proc_file(path, prefix, "environ"))
-        .ok()?
-        .read_to_end(bytes)
-        .ok()?;
+    read_proc_bytes(proc_file(path, prefix, "environ"), bytes).ok()?;
     if let Some(file) = procfs::launched_desktop_file(bytes) {
         let id = Path::new(file).file_stem()?.to_str()?;
         if let Some(app) = apps.find(id, true) {
