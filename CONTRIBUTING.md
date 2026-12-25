@@ -21,10 +21,17 @@ Before a change goes in:
     src/i18n.rs                Fluent catalog and tr! macro backed by meridian-i18n
     locale/                    Fluent message catalogs (en-US built in, ru and uk installed)
     tests/catalog.rs           catalog syntax, key/variable parity, and plural tests
-    src/app.rs                 LocusApp state, background sampling, D-Bus actions, and dialogs
+    src/app.rs                 LocusApp state, background sampling, settings, and message dispatch
+    src/app/processes.rs       process table updates, details refresh, signaling, and priority actions
+    src/app/services.rs        systemd service listing, details/log refresh, and unit actions
+    src/app/startup.rs         startup app listing, toggles, and Add App dialog state
+    src/app/view.rs            main body layout, shortcuts, and confirmation alerts
     src/settings.rs            KeyFile persistence under $XDG_CONFIG_HOME/org.hexmoss.Locus/
     src/state.rs               ring-buffered metric history, active page, sorting, and messages
     src/sampler.rs             /proc and /sys readings on a worker thread, with rate counters
+    src/sampler/devices.rs     disk, network, sensor, and statvfs hardware helpers
+    src/sampler/io_read.rs     bounded zero-allocation /proc and /sys file readers
+    src/sampler/processes.rs   per-process sampling, GPU client tracking, and app matching
     src/procfs.rs              pure parsers for /proc files
     src/gpu.rs                 graphics cards under /sys/class/drm and PCI/AMD device names
     src/systemd.rs             systemd over D-Bus: services, unit actions, boot times, and logs
