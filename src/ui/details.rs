@@ -4,41 +4,308 @@
 use crate::format;
 use crate::process_details::{self, Loaded};
 use crate::settings::GraphRange;
-use crate::state::{DetailsTab, FullLogModal, History, Message, PageId, ProcessRow, ServiceRow};
+use crate::state::{
+    DetailsTab, FullLogModal, History, Message, PageId, ProcessRow, ProcessRowKey, ServiceRow,
+};
 use crate::systemd::{Action as ServiceAction, Scope as ServiceScope, ServiceDetails};
 use crate::tr;
 use crate::ui::graph;
 use crate::ui::palette::Palette;
 use meridian_toolkit::{
-    Align, Axis, BadgeKind, Font, Insets, View, WidgetInput, WidgetLayout, WidgetLook, badge,
-    button, card_list, column, dialog, empty_state, label, list_row, log_view, row, scroll,
-    search_entry, section, style::DIM, view_switcher, wrap_box,
+    Align, Axis, BadgeKind, Density, Font, Insets, View, WidgetInput, WidgetLayout, WidgetLook,
+    badge, button, card_list, column, dialog, empty_state, label, list_row, log_view, memo, row,
+    scroll, search_entry, section,
+    style::{DIM, Scheme},
+    view_switcher, wrap_box,
 };
+use std::cell::RefCell;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 pub struct DetailsProps<'a> {
+    pub open: bool,
+    pub sample_gen: u64,
     pub active_page: &'a PageId,
-    pub selected_process: Option<&'a ProcessRow>,
+    pub process_rows: &'a Rc<[ProcessRow]>,
+    pub selected_process: Option<&'a ProcessRowKey>,
     pub process_details: Option<&'a process_details::Details>,
     pub details_tab: DetailsTab,
+    pub service_rows: &'a Rc<[ServiceRow]>,
     pub selected_service: Option<&'a ServiceRow>,
     pub service_scope: ServiceScope,
     pub service_details: Option<&'a ServiceDetails>,
     pub service_log: &'a str,
-    pub history: &'a History,
+    pub history: &'a Rc<RefCell<History>>,
     pub range: GraphRange,
     pub interval_secs: u32,
-    pub palette: &'a Palette,
+    pub binary_units: bool,
+    pub scheme: Scheme,
+    pub density: Density,
+}
+
+struct DetailsRender<'a> {
+    active_page: &'a PageId,
+    selected_process: Option<&'a ProcessRow>,
+    process_details: Option<&'a process_details::Details>,
+    details_tab: DetailsTab,
+    selected_service: Option<&'a ServiceRow>,
+    service_scope: ServiceScope,
+    service_details: Option<&'a ServiceDetails>,
+    service_log: &'a str,
+    history: &'a History,
+    range: GraphRange,
+    interval_secs: u32,
+    palette: &'a Palette,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DetailsFingerprint {
+    ptr: usize,
+    hash: u64,
+}
+
+struct DetailsMemo {
+    live_sample_gen: u64,
+    active_page: PageId,
+    details_tab: DetailsTab,
+    selected_process: Option<ProcessRowKey>,
+    selected_process_stopped: Option<bool>,
+    selected_service: Option<String>,
+    selected_service_sig: Option<u64>,
+    service_scope: ServiceScope,
+    proc_details_fp: Option<DetailsFingerprint>,
+    svc_details_fp: Option<DetailsFingerprint>,
+    service_log_fp: DetailsFingerprint,
+    range: GraphRange,
+    interval_secs: u32,
+    binary_units: bool,
+    scheme: Scheme,
+    density: Density,
+    process_rows: Rc<[ProcessRow]>,
+    service_rows: Rc<[ServiceRow]>,
+    history: Rc<RefCell<History>>,
+    process_details: Option<Rc<process_details::Details>>,
+    service_details: Option<Rc<ServiceDetails>>,
+    service_log: Rc<str>,
+}
+
+impl PartialEq for DetailsMemo {
+    fn eq(&self, other: &Self) -> bool {
+        self.live_sample_gen == other.live_sample_gen
+            && self.active_page == other.active_page
+            && self.details_tab == other.details_tab
+            && self.selected_process == other.selected_process
+            && self.selected_process_stopped == other.selected_process_stopped
+            && self.selected_service == other.selected_service
+            && self.selected_service_sig == other.selected_service_sig
+            && self.service_scope == other.service_scope
+            && self.proc_details_fp == other.proc_details_fp
+            && self.svc_details_fp == other.svc_details_fp
+            && self.service_log_fp == other.service_log_fp
+            && self.range == other.range
+            && self.interval_secs == other.interval_secs
+            && self.binary_units == other.binary_units
+            && self.scheme == other.scheme
+            && self.density == other.density
+    }
+}
+
+fn loaded_tag<T>(loaded: &Loaded<Vec<T>>) -> (u8, usize) {
+    match loaded {
+        Loaded::Pending => (0, 0),
+        Loaded::Denied => (1, 0),
+        Loaded::Ready(items) => (2, items.len()),
+    }
+}
+
+fn proc_details_fingerprint(details: &process_details::Details) -> DetailsFingerprint {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    details.overview_loaded.hash(&mut hasher);
+    details.unit.hash(&mut hasher);
+    details.nice.hash(&mut hasher);
+    details.threads_count.hash(&mut hasher);
+    details.in_background.hash(&mut hasher);
+    details.running_for.hash(&mut hasher);
+    loaded_tag(&details.threads).hash(&mut hasher);
+    loaded_tag(&details.files).hash(&mut hasher);
+    loaded_tag(&details.sockets).hash(&mut hasher);
+    DetailsFingerprint {
+        ptr: std::ptr::from_ref(details) as usize,
+        hash: hasher.finish(),
+    }
+}
+
+fn svc_details_fingerprint(details: &ServiceDetails) -> DetailsFingerprint {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    details.fragment_path.hash(&mut hasher);
+    details.main_pid.hash(&mut hasher);
+    details.memory_current.hash(&mut hasher);
+    details.start_time.hash(&mut hasher);
+    details.active_since_usec.hash(&mut hasher);
+    details.triggered_by.hash(&mut hasher);
+    details.requires.hash(&mut hasher);
+    details.wants.hash(&mut hasher);
+    DetailsFingerprint {
+        ptr: std::ptr::from_ref(details) as usize,
+        hash: hasher.finish(),
+    }
+}
+
+fn str_fingerprint(text: &str) -> DetailsFingerprint {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.len().hash(&mut hasher);
+    text.hash(&mut hasher);
+    DetailsFingerprint {
+        ptr: text.as_ptr() as usize,
+        hash: hasher.finish(),
+    }
+}
+
+fn cached_proc_details(
+    details: Option<&process_details::Details>,
+    fp: Option<DetailsFingerprint>,
+) -> Option<Rc<process_details::Details>> {
+    thread_local! {
+        static CACHE: RefCell<Option<(DetailsFingerprint, Rc<process_details::Details>)>> =
+            const { RefCell::new(None) };
+    }
+    let (det, fp) = (details?, fp?);
+    CACHE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some((cached_fp, cached)) = slot.as_ref()
+            && *cached_fp == fp
+        {
+            return Some(Rc::clone(cached));
+        }
+        let cloned = Rc::new(det.clone());
+        *slot = Some((fp, Rc::clone(&cloned)));
+        Some(cloned)
+    })
+}
+
+fn cached_svc_details(
+    details: Option<&ServiceDetails>,
+    fp: Option<DetailsFingerprint>,
+) -> Option<Rc<ServiceDetails>> {
+    thread_local! {
+        static CACHE: RefCell<Option<(DetailsFingerprint, Rc<ServiceDetails>)>> =
+            const { RefCell::new(None) };
+    }
+    let (det, fp) = (details?, fp?);
+    CACHE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some((cached_fp, cached)) = slot.as_ref()
+            && *cached_fp == fp
+        {
+            return Some(Rc::clone(cached));
+        }
+        let cloned = Rc::new(det.clone());
+        *slot = Some((fp, Rc::clone(&cloned)));
+        Some(cloned)
+    })
+}
+
+fn cached_log_str(text: &str, fp: DetailsFingerprint) -> Rc<str> {
+    thread_local! {
+        static CACHE: RefCell<Option<(DetailsFingerprint, Rc<str>)>> = const { RefCell::new(None) };
+    }
+    CACHE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some((cached_fp, cached)) = slot.as_ref()
+            && *cached_fp == fp
+        {
+            return Rc::clone(cached);
+        }
+        let owned: Rc<str> = Rc::from(text);
+        *slot = Some((fp, Rc::clone(&owned)));
+        owned
+    })
 }
 
 pub fn view(props: &DetailsProps<'_>) -> View<Message> {
+    let live_overview = props.open
+        && *props.active_page != PageId::Services
+        && props.details_tab == DetailsTab::Overview
+        && props.selected_process.is_some();
+    let proc_details_fp = props.process_details.map(proc_details_fingerprint);
+    let svc_details_fp = props.service_details.map(svc_details_fingerprint);
+    let service_log_fp = str_fingerprint(props.service_log);
+    let selected_process_stopped = props.selected_process.and_then(|key| {
+        props
+            .process_rows
+            .iter()
+            .find(|r| &r.key == key)
+            .map(|r| r.stopped)
+    });
+    let selected_service_sig = props.selected_service.map(|row| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        row.state.name.hash(&mut hasher);
+        row.state.active.hash(&mut hasher);
+        row.state.sub.hash(&mut hasher);
+        row.state.file_state.hash(&mut hasher);
+        row.memory.hash(&mut hasher);
+        hasher.finish()
+    });
+    let key = DetailsMemo {
+        live_sample_gen: if live_overview { props.sample_gen } else { 0 },
+        active_page: props.active_page.clone(),
+        details_tab: props.details_tab,
+        selected_process: props.selected_process.cloned(),
+        selected_process_stopped,
+        selected_service: props.selected_service.map(|row| row.state.name.clone()),
+        selected_service_sig,
+        service_scope: props.service_scope,
+        proc_details_fp,
+        svc_details_fp,
+        service_log_fp,
+        range: props.range,
+        interval_secs: props.interval_secs,
+        binary_units: props.binary_units,
+        scheme: props.scheme,
+        density: props.density,
+        process_rows: Rc::clone(props.process_rows),
+        service_rows: Rc::clone(props.service_rows),
+        history: Rc::clone(props.history),
+        process_details: cached_proc_details(props.process_details, proc_details_fp),
+        service_details: cached_svc_details(props.service_details, svc_details_fp),
+        service_log: cached_log_str(props.service_log, service_log_fp),
+    };
+    memo(key, build_memo)
+}
+
+fn build_memo(key: &DetailsMemo) -> View<Message> {
+    let palette = Palette::for_scheme(key.scheme);
+    let history = key.history.borrow();
+    let selected_process = key
+        .selected_process
+        .as_ref()
+        .and_then(|wanted| key.process_rows.iter().find(|r| &r.key == wanted));
+    let selected_service = key
+        .selected_service
+        .as_deref()
+        .and_then(|wanted| key.service_rows.iter().find(|r| r.state.name == wanted));
+    let props = DetailsRender {
+        active_page: &key.active_page,
+        selected_process,
+        process_details: key.process_details.as_deref(),
+        details_tab: key.details_tab,
+        selected_service,
+        service_scope: key.service_scope,
+        service_details: key.service_details.as_deref(),
+        service_log: &key.service_log,
+        history: &history,
+        range: key.range,
+        interval_secs: key.interval_secs,
+        palette: &palette,
+    };
     let body = match props.active_page {
-        PageId::Services => service_panel(props),
-        _ => process_panel(props),
+        PageId::Services => service_panel(&props),
+        _ => process_panel(&props),
     };
     scroll(Axis::Down, body).expand().into()
 }
 
-fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
+fn process_panel(props: &DetailsRender<'_>) -> View<Message> {
     let Some(proc) = props.selected_process else {
         return empty_state("view-list-symbolic", tr!("details-no-process-title"))
             .description(tr!("details-no-process-desc"))
@@ -143,7 +410,7 @@ fn process_panel(props: &DetailsProps<'_>) -> View<Message> {
         .into()
 }
 
-fn process_overview(proc: &ProcessRow, props: &DetailsProps<'_>) -> View<Message> {
+fn process_overview(proc: &ProcessRow, props: &DetailsRender<'_>) -> View<Message> {
     let slots = History::slots(props.range, props.interval_secs);
     let pid_key = proc
         .pid
@@ -487,7 +754,7 @@ fn service_info_rows(
     info_rows
 }
 
-fn service_panel(props: &DetailsProps<'_>) -> View<Message> {
+fn service_panel(props: &DetailsRender<'_>) -> View<Message> {
     let Some(svc) = props.selected_service else {
         return empty_state("system-run-symbolic", tr!("details-no-service-title"))
             .description(tr!("details-no-service-desc"))
