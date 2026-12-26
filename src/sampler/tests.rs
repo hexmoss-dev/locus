@@ -422,3 +422,80 @@ fn gpu_engines_fd_scan_respects_max_gpu_fd_scan() {
     assert_eq!(scanned, processes::MAX_GPU_FD_SCAN);
     assert_eq!(drm_hits, 0);
 }
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "tests getifaddrs sockaddr pointer alignment handling"
+)]
+fn parse_ifaddr_entry_handles_misaligned_ipv4_and_ipv6_addresses() {
+    use std::ffi::CString;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    let name = CString::new("eth0").expect("valid iface name");
+
+    // Place sockaddr_in at a 2-byte offset so it is 2-byte aligned (valid sockaddr,
+    // misaligned for 4-byte sockaddr_in).
+    let mut v4_storage = [0_u64; 8];
+    // SAFETY: `libc::sockaddr_in` is a plain C struct where all-zero bytes are valid.
+    let mut v4: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    v4.sin_family = libc::AF_INET as libc::sa_family_t;
+    v4.sin_addr.s_addr = u32::from(Ipv4Addr::new(10, 20, 30, 40)).to_be();
+    // SAFETY: v4_storage is 64 bytes and offset 2 leaves 62 bytes >= size_of::<sockaddr_in>().
+    let v4_ptr = unsafe {
+        let ptr = v4_storage.as_mut_ptr().cast::<u8>().add(2);
+        std::ptr::copy_nonoverlapping(
+            (&raw const v4).cast::<u8>(),
+            ptr,
+            std::mem::size_of::<libc::sockaddr_in>(),
+        );
+        ptr.cast::<libc::sockaddr>()
+    };
+    // SAFETY: name is a valid C string and v4_ptr holds a valid AF_INET sockaddr at offset 2.
+    let parsed_v4 = unsafe { devices::parse_ifaddr_entry(name.as_ptr(), v4_ptr) };
+    assert_eq!(
+        parsed_v4,
+        Some(("eth0".to_owned(), IpAddr::V4(Ipv4Addr::new(10, 20, 30, 40))))
+    );
+
+    let mut v6_storage = [0_u64; 8];
+    // SAFETY: `libc::sockaddr_in6` is a plain C struct where all-zero bytes are valid.
+    let mut v6: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+    v6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+    v6.sin6_addr.s6_addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1).octets();
+    // SAFETY: v6_storage is 64 bytes and offset 2 leaves 62 bytes >= size_of::<sockaddr_in6>().
+    let v6_ptr = unsafe {
+        let ptr = v6_storage.as_mut_ptr().cast::<u8>().add(2);
+        std::ptr::copy_nonoverlapping(
+            (&raw const v6).cast::<u8>(),
+            ptr,
+            std::mem::size_of::<libc::sockaddr_in6>(),
+        );
+        ptr.cast::<libc::sockaddr>()
+    };
+    // SAFETY: name is a valid C string and v6_ptr holds a valid AF_INET6 sockaddr at offset 2.
+    let parsed_v6 = unsafe { devices::parse_ifaddr_entry(name.as_ptr(), v6_ptr) };
+    assert_eq!(
+        parsed_v6,
+        Some((
+            "eth0".to_owned(),
+            IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1))
+        ))
+    );
+}
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "tests null ifa_name guard on getifaddrs entries"
+)]
+fn parse_ifaddr_entry_skips_null_interface_name() {
+    // SAFETY: `libc::sockaddr_in` is a plain C struct where all-zero bytes are valid.
+    let mut v4: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    v4.sin_family = libc::AF_INET as libc::sa_family_t;
+    // SAFETY: parse_ifaddr_entry must handle a null ifa_name safely by returning None.
+    let parsed = unsafe {
+        devices::parse_ifaddr_entry(std::ptr::null(), (&raw const v4).cast::<libc::sockaddr>())
+    };
+    assert_eq!(parsed, None);
+}
