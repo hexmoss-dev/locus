@@ -78,3 +78,44 @@ fn autostart_error_converts_from_io_and_displays() {
     let as_std: &dyn std::error::Error = &err;
     assert_eq!(as_std.to_string(), "read-only config dir");
 }
+
+#[test]
+fn add_rejects_path_traversal_desktop_ids() {
+    for bad in [
+        "",
+        ".",
+        "..",
+        "../evil.desktop",
+        "sub/app.desktop",
+        "sub\\app.desktop",
+        "bad\0.desktop",
+        ".desktop",
+    ] {
+        let err = add(bad).expect_err(&format!("expected InvalidInput for {bad:?}"));
+        assert_eq!(
+            err.kind(),
+            io::ErrorKind::InvalidInput,
+            "unexpected error kind for {bad:?}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn remove_refuses_system_folder_entry() {
+    let (system, _user, root) = folders();
+    write(&system, "sysapp", "Name=SysApp");
+    let path = system.join("sysapp.desktop");
+    let entry = Entry {
+        id: "sysapp".to_owned(),
+        name: "SysApp".to_owned(),
+        icon: None,
+        enabled: true,
+        in_user_folder: false,
+        in_system_folder: true,
+        path: path.clone(),
+    };
+    let err = remove(&entry).expect_err("system folder entry must not be removed");
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    assert!(path.exists(), "system desktop file must stay untouched");
+    fs::remove_dir_all(root).unwrap();
+}
