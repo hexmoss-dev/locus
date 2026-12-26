@@ -82,3 +82,35 @@ fn amd_cards_named_by_revision() {
     );
     assert_eq!(amdgpu_name(ids, 0x67df, 0xc0), None);
 }
+
+#[test]
+fn non_pci_platform_gpu_is_detected_and_firmware_framebuffer_is_skipped() {
+    let root = std::env::temp_dir().join(format!("locus-gpu-platform-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let drm = root.join("drm");
+    let platform_dev = root.join("devices/gpu-msm");
+    let fb_dev = root.join("devices/simple-fb");
+    let drivers = root.join("drivers");
+    fs::create_dir_all(platform_dev.join("of_node")).unwrap();
+    fs::create_dir_all(&fb_dev).unwrap();
+    fs::create_dir_all(drivers.join("msm")).unwrap();
+    fs::create_dir_all(drivers.join("simple-framebuffer")).unwrap();
+    fs::create_dir_all(drm.join("card0")).unwrap();
+    fs::create_dir_all(drm.join("card1")).unwrap();
+    fs::write(
+        platform_dev.join("of_node/compatible"),
+        b"qcom,adreno-650.0\0qcom,adreno\0",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(drivers.join("msm"), platform_dev.join("driver")).unwrap();
+    std::os::unix::fs::symlink(drivers.join("simple-framebuffer"), fb_dev.join("driver")).unwrap();
+    std::os::unix::fs::symlink(&platform_dev, drm.join("card0/device")).unwrap();
+    std::os::unix::fs::symlink(&fb_dev, drm.join("card1/device")).unwrap();
+
+    let found = cards_in(&drm);
+    let _ = fs::remove_dir_all(&root);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].slot.as_ref(), "gpu-msm");
+    assert_eq!(found[0].name.as_deref(), Some("qcom,adreno-650.0"));
+}

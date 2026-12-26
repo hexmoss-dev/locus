@@ -86,29 +86,62 @@ impl Card {
     }
 }
 
+/// Firmware framebuffer drivers that expose a DRM card node without a real GPU.
+const FRAMEBUFFER_DRIVERS: [&str; 4] = [
+    "simple-framebuffer",
+    "efi-framebuffer",
+    "vesa-framebuffer",
+    "ofdrm",
+];
+
+fn driver_name(device: &Path) -> Option<String> {
+    let target = fs::read_link(device.join("device/driver"))
+        .or_else(|_| fs::read_link(device.join("driver")))
+        .ok()?;
+    Some(target.file_name()?.to_str()?.to_owned())
+}
+
+fn is_gpu_device(device: &Path, render_devices: &[PathBuf]) -> bool {
+    if read(&device.join("class")).is_some_and(|class| class.starts_with("0x03")) {
+        return true;
+    }
+    if let Some(driver) = driver_name(device) {
+        return !FRAMEBUFFER_DRIVERS.contains(&driver.as_str());
+    }
+    fs::canonicalize(device).is_ok_and(|canon| render_devices.contains(&canon))
+}
+
 /// The display controllers behind /sys/class/drm, in the order the kernel numbered them.
 pub fn cards() -> Vec<Card> {
-    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+    cards_in(Path::new("/sys/class/drm"))
+}
+
+fn cards_in(drm_root: &Path) -> Vec<Card> {
+    let Ok(entries) = fs::read_dir(drm_root) else {
         return Vec::new();
     };
-    let mut numbered: Vec<(u32, PathBuf)> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let number = entry
-                .file_name()
-                .to_str()?
-                .strip_prefix("card")?
-                .parse()
-                .ok()?;
-            Some((number, entry.path().join("device")))
-        })
-        .collect();
+    let mut numbered: Vec<(u32, PathBuf)> = Vec::new();
+    let mut render_devices: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if let Some(num) = name.strip_prefix("card").and_then(|s| s.parse().ok()) {
+            numbered.push((num, entry.path().join("device")));
+        } else if name
+            .strip_prefix("renderD")
+            .is_some_and(|s| s.parse::<u32>().is_ok())
+            && let Ok(canon) = fs::canonicalize(entry.path().join("device"))
+        {
+            render_devices.push(canon);
+        }
+    }
     numbered.sort_unstable_by_key(|(number, _)| *number);
 
     let mut cards: Vec<Card> = Vec::new();
     for (_, device) in numbered {
-        // A framebuffer the firmware set up has a card too, but no PCI class.
-        if !read(&device.join("class")).is_some_and(|class| class.starts_with("0x03")) {
+        if !is_gpu_device(&device, &render_devices) {
             continue;
         }
         let Some(slot) = fs::canonicalize(&device)
@@ -181,19 +214,31 @@ fn card_name(device: &Path) -> Option<String> {
         let text = read(&device.join(file))?;
         u16::from_str_radix(text.trim_start_matches("0x"), 16).ok()
     };
-    let (vendor, product) = (id("vendor")?, id("device")?);
-    if vendor == AMD
-        && let Some(revision) = id("revision")
-        && let Some(name) = fs::read_to_string(AMDGPU_IDS)
-            .ok()
-            .and_then(|ids| amdgpu_name(&ids, product, revision))
-    {
-        return Some(name);
+    if let (Some(vendor), Some(product)) = (id("vendor"), id("device")) {
+        if vendor == AMD
+            && let Some(revision) = id("revision")
+            && let Some(name) = fs::read_to_string(AMDGPU_IDS)
+                .ok()
+                .and_then(|ids| amdgpu_name(&ids, product, revision))
+        {
+            return Some(name);
+        }
+        if let Some(name) = PCI_IDS
+            .iter()
+            .find_map(|path| fs::read_to_string(path).ok())
+            .and_then(|ids| pci_name(&ids, vendor, product))
+        {
+            return Some(name);
+        }
     }
-    PCI_IDS
-        .iter()
-        .find_map(|path| fs::read_to_string(path).ok())
-        .and_then(|ids| pci_name(&ids, vendor, product))
+    of_compatible_name(device).or_else(|| driver_name(device))
+}
+
+fn of_compatible_name(device: &Path) -> Option<String> {
+    let raw = fs::read(device.join("of_node/compatible")).ok()?;
+    let first = raw.split(|&b| b == 0).find(|part| !part.is_empty())?;
+    let text = std::str::from_utf8(first).ok()?.trim();
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// The name libdrm gives the AMD card with this device and revision.
