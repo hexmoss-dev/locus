@@ -360,3 +360,31 @@ fn proc_cmdline_and_environ_reads_are_bounded() {
     assert!(bytes.capacity() < 256 * 1024);
     assert!(bytes.starts_with(b"GIO_LAUNCHED_DESKTOP_FILE="));
 }
+
+#[test]
+fn cpu_sensor_prefers_labeled_hwmon_and_falls_back_to_arm_thermal_zone() {
+    let dir = TempDir::create("cpu-sensor-probe");
+    let hwmon = dir.path.join("hwmon");
+    let thermal = dir.path.join("thermal");
+    fs::create_dir_all(thermal.join("thermal_zone0")).unwrap();
+    fs::write(thermal.join("thermal_zone0/type"), "cpu0-thermal\n").unwrap();
+    fs::write(thermal.join("thermal_zone0/temp"), "45000\n").unwrap();
+
+    let zone_sensor = devices::cpu_sensor_in(&hwmon, &thermal).expect("thermal zone fallback");
+    assert_eq!(devices::millidegrees(&zone_sensor), Some(45.0));
+
+    let acpi = hwmon.join("hwmon0");
+    let k10 = hwmon.join("hwmon1");
+    fs::create_dir_all(&acpi).unwrap();
+    fs::create_dir_all(&k10).unwrap();
+    fs::write(acpi.join("name"), "acpitz\n").unwrap();
+    fs::write(acpi.join("temp1_input"), "30000\n").unwrap();
+    fs::write(k10.join("name"), "k10temp\n").unwrap();
+    fs::write(k10.join("temp1_input"), "35000\n").unwrap();
+    fs::write(k10.join("temp2_label"), "Tctl\n").unwrap();
+    fs::write(k10.join("temp2_input"), "52500\n").unwrap();
+
+    let hwmon_sensor = devices::cpu_sensor_in(&hwmon, &thermal).expect("preferred hwmon channel");
+    assert_eq!(hwmon_sensor, k10.join("temp2_input"));
+    assert_eq!(devices::millidegrees(&hwmon_sensor), Some(52.5));
+}

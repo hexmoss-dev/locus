@@ -203,21 +203,97 @@ pub(super) fn interface_addresses() -> HashMap<String, (Vec<String>, Vec<String>
 
 /// The sensor of the processor package, among those the kernel lists.
 pub(super) fn cpu_sensor() -> Option<PathBuf> {
-    const NAMES: [&str; 5] = [
+    cpu_sensor_in(
+        Path::new("/sys/class/hwmon"),
+        Path::new("/sys/class/thermal"),
+    )
+}
+
+pub(super) fn cpu_sensor_in(hwmon_root: &Path, thermal_root: &Path) -> Option<PathBuf> {
+    const NAMES: [&str; 7] = [
         "k10temp",
         "coretemp",
         "zenpower",
         "cpu_thermal",
         "cpu-thermal",
+        "macsmc_hwmon",
+        "acpitz",
     ];
-    fs::read_dir("/sys/class/hwmon")
+    let mut best: Option<(usize, PathBuf)> = None;
+    if let Ok(entries) = fs::read_dir(hwmon_root) {
+        for entry in entries.flatten() {
+            let Ok(name) = fs::read_to_string(entry.path().join("name")) else {
+                continue;
+            };
+            let Some(rank) = NAMES.iter().position(|&known| known == name.trim()) else {
+                continue;
+            };
+            let Some(sensor) = pick_hwmon_temp(&entry.path()) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
+                best = Some((rank, sensor));
+            }
+        }
+    }
+    if let Some((_, sensor)) = best {
+        return Some(sensor);
+    }
+    cpu_thermal_zone_in(thermal_root)
+}
+
+fn pick_hwmon_temp(dir: &Path) -> Option<PathBuf> {
+    const PREFERRED_LABELS: [&str; 6] = ["Tctl", "Package id 0", "Tdie", "CPU", "cpu", "Core 0"];
+    let mut labeled: Option<(usize, PathBuf)> = None;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(stem) = name.to_str().and_then(|s| s.strip_suffix("_label")) else {
+                continue;
+            };
+            if !stem.starts_with("temp") {
+                continue;
+            }
+            let Ok(label) = fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let Some(rank) = PREFERRED_LABELS
+                .iter()
+                .position(|&wanted| wanted.eq_ignore_ascii_case(label.trim()))
+            else {
+                continue;
+            };
+            let input = dir.join(format!("{stem}_input"));
+            if input.is_file() && labeled.as_ref().is_none_or(|(r, _)| rank < *r) {
+                labeled = Some((rank, input));
+            }
+        }
+    }
+    if let Some((_, input)) = labeled {
+        return Some(input);
+    }
+    let fallback = dir.join("temp1_input");
+    fallback.is_file().then_some(fallback)
+}
+
+fn cpu_thermal_zone_in(thermal_root: &Path) -> Option<PathBuf> {
+    let mut zones: Vec<PathBuf> = fs::read_dir(thermal_root)
         .ok()?
         .flatten()
-        .find(|entry| {
-            fs::read_to_string(entry.path().join("name"))
-                .is_ok_and(|name| NAMES.contains(&name.trim()))
-        })
-        .map(|entry| entry.path().join("temp1_input"))
+        .filter(|entry| entry.file_name().as_bytes().starts_with(b"thermal_zone"))
+        .map(|entry| entry.path())
+        .collect();
+    zones.sort();
+    for zone in zones {
+        let Ok(kind) = fs::read_to_string(zone.join("type")) else {
+            continue;
+        };
+        let lower = kind.trim().to_ascii_lowercase();
+        if (lower.contains("cpu") || lower.contains("soc")) && zone.join("temp").is_file() {
+            return Some(zone.join("temp"));
+        }
+    }
+    None
 }
 
 pub(super) fn millidegrees(sensor: &Path) -> Option<f64> {
