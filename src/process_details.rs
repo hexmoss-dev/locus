@@ -3,9 +3,10 @@
 
 use crate::procfs::{self, Scheduling, Socket};
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::io;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 /// How many files and threads are listed at most, as a browser can have thousands.
@@ -19,7 +20,37 @@ pub const MAX_SCANNED_THREADS: usize = 4_096;
 /// cannot stall the details worker.
 pub const MAX_SCANNED_FDS: usize = 4_096;
 
+/// Caps `/proc/<pid>/{cgroup,stat,fdinfo}` reads so unexpectedly large procfs files
+/// cannot allocate unbounded heap memory in the details worker.
+const MAX_PROC_TEXT_BYTES: u64 = 64 * 1024;
+
+/// Caps streamed `/proc/<pid>/net/{tcp,tcp6,udp,udp6}` table reads per refresh so hosts
+/// with tens of thousands of sockets cannot stall or bloat the details worker.
+const MAX_NET_TABLE_BYTES: u64 = 4 * 1024 * 1024;
+
 const SCHED_IDLE: u32 = 5;
+
+fn open_proc_file(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    Ok(file)
+}
+
+fn read_proc_text(path: impl AsRef<Path>) -> io::Result<String> {
+    let file = open_proc_file(path.as_ref())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PROC_TEXT_BYTES).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned()))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -106,14 +137,14 @@ fn read_overview(
     ticks_per_second: u64,
     details: &mut Details,
 ) {
-    if let Some(unit) = fs::read_to_string(format!("/proc/{first}/cgroup"))
+    if let Some(unit) = read_proc_text(format!("/proc/{first}/cgroup"))
         .ok()
         .as_deref()
         .and_then(unit_of_cgroup)
     {
         details.unit = Some(unit.to_owned());
     }
-    if let Ok(text) = fs::read_to_string(format!("/proc/{first}/stat"))
+    if let Ok(text) = read_proc_text(format!("/proc/{first}/stat"))
         && let Some(scheduling) = procfs::parse_scheduling(&text)
     {
         details.nice = scheduling.nice;
@@ -121,7 +152,7 @@ fn read_overview(
         details.threads_count += scheduling.threads;
     }
     for &(pid, _) in &pids[1..] {
-        details.threads_count += fs::read_to_string(format!("/proc/{pid}/stat"))
+        details.threads_count += read_proc_text(format!("/proc/{pid}/stat"))
             .ok()
             .as_deref()
             .and_then(procfs::parse_scheduling)
@@ -228,7 +259,7 @@ fn add_threads_from(task_dir: &Path, remaining: &mut usize, threads: &mut Vec<Th
         let Some(id) = task.file_name().to_str().and_then(|id| id.parse().ok()) else {
             continue;
         };
-        let Ok(stat) = fs::read_to_string(task.path().join("stat")) else {
+        let Ok(stat) = read_proc_text(task.path().join("stat")) else {
             continue;
         };
         let Some(parsed) = procfs::parse_stat(&stat) else {
@@ -281,7 +312,7 @@ fn add_files_from(
         }
         let path = target.into_owned();
         seen_paths.insert(path.clone());
-        let mode = fs::read_to_string(fdinfo_dir.join(entry.file_name()))
+        let mode = read_proc_text(fdinfo_dir.join(entry.file_name()))
             .ok()
             .as_deref()
             .and_then(procfs::parse_fd_mode)
@@ -327,17 +358,51 @@ fn add_socket_inodes_from(
 fn sockets_of(pid: u32, inodes: &HashSet<u64>) -> Vec<Socket> {
     let mut found: HashMap<u64, Socket> = HashMap::new();
     for table in ["tcp", "tcp6", "udp", "udp6"] {
-        if let Ok(text) = fs::read_to_string(format!("/proc/{pid}/net/{table}")) {
-            for socket in procfs::parse_sockets(&text) {
-                if inodes.contains(&socket.inode) {
-                    found.insert(socket.inode, socket);
-                }
-            }
+        let path = format!("/proc/{pid}/net/{table}");
+        collect_matching_sockets(Path::new(&path), inodes, MAX_NET_TABLE_BYTES, &mut found);
+        if found.len() == inodes.len() {
+            break;
         }
     }
     let mut sockets: Vec<Socket> = found.into_values().collect();
     sockets.sort_by_key(|socket| socket.local);
     sockets
+}
+
+fn collect_matching_sockets(
+    path: &Path,
+    inodes: &HashSet<u64>,
+    max_bytes: u64,
+    found: &mut HashMap<u64, Socket>,
+) {
+    let Ok(file) = open_proc_file(path) else {
+        return;
+    };
+    let mut reader = io::BufReader::new(file.take(max_bytes));
+    let mut line = String::new();
+    if !matches!(reader.read_line(&mut line), Ok(n) if n > 0) {
+        return;
+    }
+    loop {
+        line.clear();
+        let Ok(read) = reader.read_line(&mut line) else {
+            break;
+        };
+        if read == 0 {
+            break;
+        }
+        if !line.ends_with('\n') && reader.get_ref().limit() == 0 {
+            break;
+        }
+        if let Some(socket) = procfs::parse_socket_line(&line)
+            && inodes.contains(&socket.inode)
+        {
+            found.insert(socket.inode, socket);
+            if found.len() == inodes.len() {
+                break;
+            }
+        }
+    }
 }
 
 /// Calls `change` for each thread of `pid`, if it is still the process that started at
@@ -347,7 +412,7 @@ fn for_each_thread(
     start_time: u64,
     change: impl Fn(libc::pid_t) -> io::Result<()>,
 ) -> io::Result<()> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    let stat = read_proc_text(format!("/proc/{pid}/stat"))?;
     if procfs::parse_stat(&stat).map(|s| s.start_time) != Some(start_time) {
         return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }
@@ -416,7 +481,7 @@ pub fn send_signal(pid: u32, start_time: u64, signal: i32) -> io::Result<()> {
     let pidfd = unsafe { OwnedFd::from_raw_fd(fd) };
 
     // Checking start_time after opening the pidfd ensures the pinned process is still the target.
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    let stat = read_proc_text(format!("/proc/{pid}/stat"))?;
     if procfs::parse_stat(&stat).map(|s| s.start_time) != Some(start_time) {
         return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }

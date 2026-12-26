@@ -587,20 +587,15 @@ pub struct Socket {
     pub state: u8,
 }
 
-/// The sockets of a table, which `/proc/net/tcp`, `tcp6`, `udp` and `udp6` all write alike.
-pub fn parse_sockets(text: &str) -> Vec<Socket> {
-    text.lines()
-        .skip(1)
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_ascii_whitespace().collect();
-            Some(Socket {
-                local: parse_socket_address(fields.get(1)?)?,
-                remote: parse_socket_address(fields.get(2)?)?,
-                state: u8::from_str_radix(fields.get(3)?, 16).ok()?,
-                inode: fields.get(9)?.parse().ok()?,
-            })
-        })
-        .collect()
+/// One row of a `/proc/net/{tcp,tcp6,udp,udp6}` table.
+pub fn parse_socket_line(line: &str) -> Option<Socket> {
+    let fields: Vec<&str> = line.split_ascii_whitespace().collect();
+    Some(Socket {
+        local: parse_socket_address(fields.get(1)?)?,
+        remote: parse_socket_address(fields.get(2)?)?,
+        state: u8::from_str_radix(fields.get(3)?, 16).ok()?,
+        inode: fields.get(9)?.parse().ok()?,
+    })
 }
 
 /// An address in hexadecimal, in 32-bit words in the machine's order, then the port.
