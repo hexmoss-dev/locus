@@ -114,3 +114,52 @@ fn non_pci_platform_gpu_is_detected_and_firmware_framebuffer_is_skipped() {
     assert_eq!(found[0].slot.as_ref(), "gpu-msm");
     assert_eq!(found[0].name.as_deref(), Some("qcom,adreno-650.0"));
 }
+
+#[test]
+fn card_caches_vram_total_and_skips_missing_sensors_only_when_awake() {
+    let dir = std::env::temp_dir().join(format!("locus-gpu-cache-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let hwmon = dir.join("hwmon/hwmon0");
+    fs::create_dir_all(dir.join("power")).unwrap();
+    fs::create_dir_all(&hwmon).unwrap();
+    fs::write(dir.join("power/runtime_status"), "suspended\n").unwrap();
+    fs::write(dir.join("mem_info_vram_used"), "1048576\n").unwrap();
+    fs::write(dir.join("mem_info_vram_total"), "4294967296\n").unwrap();
+
+    let card = Card::from_device(&dir, Arc::from("0000:01:00.0"), None, Some(&hwmon));
+    let mut scratch = String::new();
+
+    // Suspended reads must never flip sensor availability flags to false.
+    let asleep = card.read(true, &mut scratch);
+    assert!(asleep.asleep);
+    assert!(card.has_busy.load(Ordering::Relaxed));
+    assert!(
+        card.hwmon
+            .as_ref()
+            .unwrap()
+            .has_temp
+            .load(Ordering::Relaxed)
+    );
+
+    // First awake read caches vram_total and marks missing sensors absent.
+    fs::write(dir.join("power/runtime_status"), "active\n").unwrap();
+    let awake = card.read(true, &mut scratch);
+    assert_eq!(awake.usage, None);
+    assert_eq!(awake.memory, Some((1_048_576, 4_294_967_296)));
+    assert!(!card.has_busy.load(Ordering::Relaxed));
+    assert!(
+        !card
+            .hwmon
+            .as_ref()
+            .unwrap()
+            .has_temp
+            .load(Ordering::Relaxed)
+    );
+
+    // Removing mem_info_vram_total still returns the cached total without re-opening it.
+    fs::remove_file(dir.join("mem_info_vram_total")).unwrap();
+    let second = card.read(true, &mut scratch);
+    assert_eq!(second.memory, Some((1_048_576, 4_294_967_296)));
+
+    let _ = fs::remove_dir_all(&dir);
+}
