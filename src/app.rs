@@ -90,6 +90,7 @@ pub struct LocusApp {
     service_log_refreshed: Option<(String, Instant)>,
     service_log_snippet: String,
     full_log: Option<FullLogModal>,
+    full_log_generation: u64,
 
     // Startup page state
     startup_entries: Vec<autostart::Entry>,
@@ -224,6 +225,7 @@ impl LocusApp {
             service_log_refreshed: None,
             service_log_snippet: String::new(),
             full_log: None,
+            full_log_generation: 0,
             startup_entries: Vec::new(),
             startup_times: HashMap::new(),
             boot_times: None,
@@ -485,7 +487,7 @@ impl LocusApp {
             | Message::RunServiceAction(_, _, _)
             | Message::ServiceActionDone(_, _)
             | Message::OpenFullLog(_, _)
-            | Message::FullLogLoaded(_, _)
+            | Message::FullLogLoaded(_, _, _)
             | Message::FullLogSearchChanged(_)
             | Message::CloseFullLog => self.apply_service_message(message),
 

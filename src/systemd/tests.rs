@@ -59,3 +59,47 @@ fn systemd_error_displays_details_and_converts_from_io() {
     assert_eq!(errors[1].to_string(), "no journalctl");
     assert_eq!(journal, SystemdError::Journal("no journalctl".to_owned()));
 }
+
+#[test]
+fn run_command_bounded_reports_nonzero_exit_status() {
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "echo denied >&2; exit 1"]);
+    let err = run_command_bounded(&mut cmd, 4096, Duration::from_secs(2))
+        .expect_err("non-zero exit must return an error");
+    assert!(
+        matches!(err, SystemdError::Journal(ref msg) if msg.contains("denied")),
+        "expected journal error with stderr, got {err:?}"
+    );
+}
+
+#[test]
+fn run_command_bounded_caps_oversized_stdout_and_reaps_child() {
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "head -c 8192 /dev/zero | tr '\\0' 'a'"]);
+    let text = run_command_bounded(&mut cmd, 1024, Duration::from_secs(2))
+        .expect("oversized stdout should truncate cleanly");
+    assert_eq!(text.len(), 1024, "stdout must be capped at max_stdout");
+}
+
+#[test]
+fn run_command_bounded_times_out_and_kills_stalled_child() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("3");
+        let _ = tx.send(run_command_bounded(
+            &mut cmd,
+            4096,
+            Duration::from_millis(120),
+        ));
+    });
+    if let Ok(result) = rx.recv_timeout(Duration::from_secs(2)) {
+        handle.join().unwrap();
+        assert!(
+            matches!(result, Err(SystemdError::Journal(_))),
+            "stalled command must time out with Journal error, got {result:?}"
+        );
+    } else {
+        panic!("run_command_bounded hung past timeout on stalled child");
+    }
+}
