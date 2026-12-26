@@ -440,9 +440,8 @@ fn processes_tabs_switch_cleanly_between_apps_tree_and_all() {
 
 #[test]
 fn window_resize_debounces_and_flushes_on_drop() {
-    let dir = std::env::temp_dir().join(format!("locus-app-resize-{}", std::process::id()));
-    let path = dir.join("settings.conf");
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_fixtures::TestDir::new("app-resize");
+    let path = dir.path().join("settings.conf");
     {
         let writer = SettingsWriter::with_path(Some(path.clone()), Duration::from_secs(30));
         let mut driver = AppDriver::with_size(1040.0, 720.0, |sender| {
@@ -460,7 +459,6 @@ fn window_resize_debounces_and_flushes_on_drop() {
     }
     let saved = Settings::load_from(&path);
     assert_eq!((saved.window_width, saved.window_height), (1280, 840));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -485,9 +483,8 @@ fn open_add_app_dialog_loads_apps_off_thread() {
 #[test]
 fn signal_and_priority_messages_run_off_thread() {
     use std::os::unix::process::ExitStatusExt;
-    use std::process::Command;
 
-    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let child = crate::test_fixtures::ChildGuard::spawn_sleep("30");
     let pid = child.id();
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
     let started = crate::procfs::parse_stat(&stat).unwrap().start_time;

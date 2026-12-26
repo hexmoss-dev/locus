@@ -8,7 +8,8 @@ fn templates_of_instances() {
 
 #[test]
 fn add_usage_reads_only_matching_scope_memory() {
-    let root = std::env::temp_dir().join(format!("locus-cgroup-{}", std::process::id()));
+    let dir = crate::test_fixtures::TestDir::new("cgroup");
+    let root = dir.path();
     let sys_svc = root.join("system.slice/sshd.service");
     let user_svc =
         root.join("user.slice/user-1000.slice/user@1000.service/app.slice/pipewire.service");
@@ -18,16 +19,14 @@ fn add_usage_reads_only_matching_scope_memory() {
     fs::write(user_svc.join("memory.current"), "8192\n").unwrap();
 
     let mut system_usage = HashMap::new();
-    add_usage(&root, Scope::System, false, 0, &mut system_usage);
+    add_usage(root, Scope::System, false, 0, &mut system_usage);
     assert_eq!(system_usage.get("sshd.service"), Some(&4096));
     assert!(!system_usage.contains_key("pipewire.service"));
 
     let mut user_usage = HashMap::new();
-    add_usage(&root, Scope::User, false, 0, &mut user_usage);
+    add_usage(root, Scope::User, false, 0, &mut user_usage);
     assert_eq!(user_usage.get("pipewire.service"), Some(&8192));
     assert!(!user_usage.contains_key("sshd.service"));
-
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]

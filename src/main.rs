@@ -14,6 +14,8 @@ mod sampler;
 mod settings;
 mod state;
 mod systemd;
+#[cfg(test)]
+mod test_fixtures;
 mod ui;
 
 use app::LocusApp;

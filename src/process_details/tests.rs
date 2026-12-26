@@ -1,7 +1,7 @@
 use super::*;
+use crate::test_fixtures::{ChildGuard, TestDir};
 use std::os::unix::fs::symlink;
 use std::os::unix::process::ExitStatusExt;
-use std::process::Command;
 
 fn start_time(pid: u32) -> u64 {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
@@ -60,7 +60,7 @@ fn details_of_this_process() {
 
 #[test]
 fn a_process_can_be_niced_and_sent_to_the_background() {
-    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let child = ChildGuard::spawn_sleep("30");
     let pid = child.id();
     let started = start_time(pid);
 
@@ -70,8 +70,7 @@ fn a_process_can_be_niced_and_sent_to_the_background() {
     set_nice(pid, started, 5).unwrap();
     set_in_background(pid, started, true).unwrap();
     let details = read(&[(pid, started)], 100, Section::Overview);
-    child.kill().unwrap();
-    child.wait().unwrap();
+    drop(child);
     assert_eq!(details.nice, 5);
     assert!(details.in_background);
 }
@@ -85,7 +84,7 @@ fn unit_from_the_cgroup() {
 
 #[test]
 fn signals_reach_only_matching_start_time() {
-    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let child = ChildGuard::spawn_sleep("30");
     let pid = child.id();
     let started = start_time(pid);
 
@@ -97,20 +96,11 @@ fn signals_reach_only_matching_start_time() {
     assert_eq!(status.signal(), Some(libc::SIGKILL));
 }
 
-struct RemovePathGuard(std::path::PathBuf);
-
-impl Drop for RemovePathGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn read_files_deduplicates_identical_target_paths_before_fdinfo() {
     let pid = std::process::id();
-    let path = std::env::temp_dir().join(format!("locus-dedup-fd-{pid}.tmp"));
-    let _cleanup = RemovePathGuard(path.clone());
+    let dir = TestDir::new("dedup-fd");
+    let path = dir.path().join("probe.tmp");
     fs::write(&path, b"probe").unwrap();
     let canonical = fs::canonicalize(&path).unwrap();
     let canonical_str = canonical.to_string_lossy().into_owned();
@@ -139,9 +129,8 @@ fn read_files_deduplicates_identical_target_paths_before_fdinfo() {
 
 #[test]
 fn add_threads_from_stops_at_scan_cap() {
-    let root = std::env::temp_dir().join(format!("locus-threads-cap-{}", std::process::id()));
-    let _cleanup = RemovePathGuard(root.clone());
-    fs::create_dir_all(&root).unwrap();
+    let dir = TestDir::new("threads-cap");
+    let root = dir.path();
 
     for tid in 100..108_u32 {
         let dir = root.join(tid.to_string());
@@ -155,15 +144,15 @@ fn add_threads_from_stops_at_scan_cap() {
 
     let mut remaining = 3;
     let mut threads = Vec::new();
-    add_threads_from(&root, &mut remaining, &mut threads);
+    add_threads_from(root, &mut remaining, &mut threads);
     assert_eq!(remaining, 0);
     assert_eq!(threads.len(), 3);
 }
 
 #[test]
 fn add_files_from_caps_scanned_fds_and_deduplicates_before_fdinfo() {
-    let root = std::env::temp_dir().join(format!("locus-files-cap-{}", std::process::id()));
-    let _cleanup = RemovePathGuard(root.clone());
+    let dir = TestDir::new("files-cap");
+    let root = dir.path();
     let fd_dir = root.join("fd");
     let fdinfo_dir = root.join("fdinfo");
     fs::create_dir_all(&fd_dir).unwrap();
@@ -225,9 +214,8 @@ fn add_files_from_caps_scanned_fds_and_deduplicates_before_fdinfo() {
 
 #[test]
 fn add_socket_inodes_from_stops_at_scan_cap() {
-    let root = std::env::temp_dir().join(format!("locus-sockets-cap-{}", std::process::id()));
-    let _cleanup = RemovePathGuard(root.clone());
-    fs::create_dir_all(&root).unwrap();
+    let dir = TestDir::new("sockets-cap");
+    let root = dir.path();
 
     for idx in 0..8_u64 {
         symlink(
@@ -239,7 +227,7 @@ fn add_socket_inodes_from_stops_at_scan_cap() {
 
     let mut remaining = 3;
     let mut inodes = HashSet::new();
-    add_socket_inodes_from(&root, &mut remaining, &mut inodes).unwrap();
+    add_socket_inodes_from(root, &mut remaining, &mut inodes).unwrap();
     assert_eq!(remaining, 0);
     assert_eq!(inodes.len(), 3);
 }

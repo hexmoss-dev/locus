@@ -155,20 +155,16 @@ fn only_what_is_asked_for_is_read() {
 }
 
 struct TempFile {
+    _dir: crate::test_fixtures::TestDir,
     path: PathBuf,
 }
 
 impl TempFile {
     fn write(name: &str, contents: &[u8]) -> Self {
-        let path = std::env::temp_dir().join(format!("locus-test-{}-{name}", std::process::id()));
+        let dir = crate::test_fixtures::TestDir::new(name);
+        let path = dir.path().join(name);
         fs::write(&path, contents).expect("write test fixture");
-        Self { path }
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        Self { _dir: dir, path }
     }
 }
 
@@ -298,41 +294,21 @@ fn read_to_eof_enforces_max_bytes() {
     assert_eq!(err.kind(), io::ErrorKind::FileTooLarge);
 }
 
-struct TempDir {
-    path: PathBuf,
-}
-
-impl TempDir {
-    fn create(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("locus-test-dir-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).expect("create test fixture dir");
-        Self { path }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
-
 #[test]
 fn proc_cmdline_and_environ_reads_are_bounded() {
-    let dir = TempDir::create("proc-bounds");
-    fs::write(dir.path.join("status"), "Uid:\t1000\t1000\t1000\t1000\n")
+    let dir = crate::test_fixtures::TestDir::new("proc-bounds");
+    fs::write(dir.path().join("status"), "Uid:\t1000\t1000\t1000\t1000\n")
         .expect("write status fixture");
 
     let mut huge_cmdline = b"/usr/bin/demo\0".to_vec();
     huge_cmdline.resize(256 * 1024, b'a');
-    fs::write(dir.path.join("cmdline"), &huge_cmdline).expect("write cmdline fixture");
+    fs::write(dir.path().join("cmdline"), &huge_cmdline).expect("write cmdline fixture");
 
     let mut huge_environ = b"GIO_LAUNCHED_DESKTOP_FILE=/nonexistent/demo.desktop\0BIG=".to_vec();
     huge_environ.resize(256 * 1024, b'e');
-    fs::write(dir.path.join("environ"), &huge_environ).expect("write environ fixture");
+    fs::write(dir.path().join("environ"), &huge_environ).expect("write environ fixture");
 
-    let mut path = format!("{}/", dir.path.display());
+    let mut path = format!("{}/", dir.path().display());
     let prefix = path.len();
     let mut text = String::new();
     let mut bytes = Vec::new();
