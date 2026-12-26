@@ -3,9 +3,10 @@
 //! temperature, and some nothing at all.
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Marketing names of AMD cards, by device and revision, as libdrm installs them.
 const AMDGPU_IDS: &str = "/usr/share/libdrm/amdgpu.ids";
@@ -42,6 +43,11 @@ struct HwmonPaths {
     power_input: PathBuf,
     clock: PathBuf,
     fan: PathBuf,
+    has_temp: AtomicBool,
+    has_power_average: AtomicBool,
+    has_power_input: AtomicBool,
+    has_clock: AtomicBool,
+    has_fan: AtomicBool,
 }
 
 impl HwmonPaths {
@@ -52,6 +58,11 @@ impl HwmonPaths {
             power_input: hwmon.join("power1_input"),
             clock: hwmon.join("freq1_input"),
             fan: hwmon.join("fan1_input"),
+            has_temp: AtomicBool::new(true),
+            has_power_average: AtomicBool::new(true),
+            has_power_input: AtomicBool::new(true),
+            has_clock: AtomicBool::new(true),
+            has_fan: AtomicBool::new(true),
         }
     }
 }
@@ -62,6 +73,10 @@ pub struct Card {
     busy_percent: PathBuf,
     vram_used: PathBuf,
     vram_total: PathBuf,
+    has_busy: AtomicBool,
+    has_vram_used: AtomicBool,
+    has_vram_total: AtomicBool,
+    vram_total_cached: AtomicU64,
     slot: Arc<str>,
     name: Option<Arc<str>>,
     hwmon: Option<HwmonPaths>,
@@ -79,6 +94,10 @@ impl Card {
             busy_percent: device.join("gpu_busy_percent"),
             vram_used: device.join("mem_info_vram_used"),
             vram_total: device.join("mem_info_vram_total"),
+            has_busy: AtomicBool::new(true),
+            has_vram_used: AtomicBool::new(true),
+            has_vram_total: AtomicBool::new(true),
+            vram_total_cached: AtomicU64::new(0),
             slot,
             name,
             hwmon: hwmon.map(HwmonPaths::new),
@@ -111,6 +130,47 @@ fn is_gpu_device(device: &Path, render_devices: &[PathBuf]) -> bool {
     fs::canonicalize(device).is_ok_and(|canon| render_devices.contains(&canon))
 }
 
+#[derive(Default)]
+enum LazyText {
+    #[default]
+    Unloaded,
+    Missing,
+    Loaded(String),
+}
+
+impl LazyText {
+    fn get_or_load(&mut self, load: impl FnOnce() -> Option<String>) -> Option<&str> {
+        if matches!(self, Self::Unloaded) {
+            *self = load().map_or(Self::Missing, Self::Loaded);
+        }
+        match self {
+            Self::Loaded(text) => Some(text.as_str()),
+            Self::Unloaded | Self::Missing => None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct IdTables {
+    amdgpu: LazyText,
+    pci: LazyText,
+}
+
+impl IdTables {
+    fn amdgpu(&mut self) -> Option<&str> {
+        self.amdgpu
+            .get_or_load(|| fs::read_to_string(AMDGPU_IDS).ok())
+    }
+
+    fn pci(&mut self) -> Option<&str> {
+        self.pci.get_or_load(|| {
+            PCI_IDS
+                .iter()
+                .find_map(|path| fs::read_to_string(path).ok())
+        })
+    }
+}
+
 /// The display controllers behind /sys/class/drm, in the order the kernel numbered them.
 pub fn cards() -> Vec<Card> {
     cards_in(Path::new("/sys/class/drm"))
@@ -140,6 +200,7 @@ fn cards_in(drm_root: &Path) -> Vec<Card> {
     numbered.sort_unstable_by_key(|(number, _)| *number);
 
     let mut cards: Vec<Card> = Vec::new();
+    let mut id_tables = IdTables::default();
     for (_, device) in numbered {
         if !is_gpu_device(&device, &render_devices) {
             continue;
@@ -160,7 +221,7 @@ fn cards_in(drm_root: &Path) -> Vec<Card> {
         cards.push(Card::from_device(
             &device,
             slot,
-            card_name(&device).map(Arc::from),
+            card_name(&device, &mut id_tables).map(Arc::from),
             hwmon.as_deref(),
         ));
     }
@@ -189,27 +250,38 @@ impl Card {
             gpu.asleep = true;
             return gpu;
         }
-        gpu.usage = number_into(&self.busy_percent, scratch).map(|busy| busy as f64);
-        gpu.memory = number_into(&self.vram_used, scratch)
-            .zip(number_into(&self.vram_total, scratch))
-            .filter(|(_, total)| *total > 0);
+        gpu.usage =
+            number_into_cached(&self.busy_percent, &self.has_busy, scratch).map(|busy| busy as f64);
+        let used = number_into_cached(&self.vram_used, &self.has_vram_used, scratch);
+        let total = match self.vram_total_cached.load(Ordering::Relaxed) {
+            0 => {
+                number_into_cached(&self.vram_total, &self.has_vram_total, scratch).inspect(|&v| {
+                    if v > 0 {
+                        self.vram_total_cached.store(v, Ordering::Relaxed);
+                    }
+                })
+            }
+            cached => Some(cached),
+        };
+        gpu.memory = used.zip(total).filter(|(_, total)| *total > 0);
         gpu.temperature = self
             .hwmon
             .as_ref()
-            .and_then(|hwmon| number_into(&hwmon.temp, scratch))
+            .and_then(|hwmon| number_into_cached(&hwmon.temp, &hwmon.has_temp, scratch))
             .map(|millidegrees| millidegrees as f64 / 1000.0);
         if detail && let Some(hwmon) = &self.hwmon {
-            gpu.power = number_into(&hwmon.power_average, scratch)
-                .or_else(|| number_into(&hwmon.power_input, scratch))
+            gpu.power = number_into_cached(&hwmon.power_average, &hwmon.has_power_average, scratch)
+                .or_else(|| number_into_cached(&hwmon.power_input, &hwmon.has_power_input, scratch))
                 .map(|microwatts| microwatts as f64 / 1e6);
-            gpu.clock = number_into(&hwmon.clock, scratch).map(|hertz| hertz as f64);
-            gpu.fan = number_into(&hwmon.fan, scratch);
+            gpu.clock = number_into_cached(&hwmon.clock, &hwmon.has_clock, scratch)
+                .map(|hertz| hertz as f64);
+            gpu.fan = number_into_cached(&hwmon.fan, &hwmon.has_fan, scratch);
         }
         gpu
     }
 }
 
-fn card_name(device: &Path) -> Option<String> {
+fn card_name(device: &Path, id_tables: &mut IdTables) -> Option<String> {
     let id = |file: &str| {
         let text = read(&device.join(file))?;
         u16::from_str_radix(text.trim_start_matches("0x"), 16).ok()
@@ -217,16 +289,15 @@ fn card_name(device: &Path) -> Option<String> {
     if let (Some(vendor), Some(product)) = (id("vendor"), id("device")) {
         if vendor == AMD
             && let Some(revision) = id("revision")
-            && let Some(name) = fs::read_to_string(AMDGPU_IDS)
-                .ok()
-                .and_then(|ids| amdgpu_name(&ids, product, revision))
+            && let Some(name) = id_tables
+                .amdgpu()
+                .and_then(|ids| amdgpu_name(ids, product, revision))
         {
             return Some(name);
         }
-        if let Some(name) = PCI_IDS
-            .iter()
-            .find_map(|path| fs::read_to_string(path).ok())
-            .and_then(|ids| pci_name(&ids, vendor, product))
+        if let Some(name) = id_tables
+            .pci()
+            .and_then(|ids| pci_name(ids, vendor, product))
         {
             return Some(name);
         }
@@ -281,8 +352,21 @@ fn read_into<'a>(path: &Path, scratch: &'a mut String) -> Option<&'a str> {
     Some(scratch.trim_end())
 }
 
-fn number_into(path: &Path, scratch: &mut String) -> Option<u64> {
-    read_into(path, scratch)?.parse().ok()
+fn number_into_cached(path: &Path, available: &AtomicBool, scratch: &mut String) -> Option<u64> {
+    if !available.load(Ordering::Relaxed) {
+        return None;
+    }
+    scratch.clear();
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            available.store(false, Ordering::Relaxed);
+            return None;
+        }
+        Err(_) => return None,
+    };
+    file.read_to_string(scratch).ok()?;
+    scratch.trim_end().parse().ok()
 }
 
 #[cfg(test)]
