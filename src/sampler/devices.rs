@@ -301,6 +301,18 @@ pub(super) fn millidegrees(sensor: &Path) -> Option<f64> {
     Some(text.trim().parse::<f64>().ok()? / 1000.0)
 }
 
+pub(super) fn scale_statvfs_bytes(
+    block: u64,
+    blocks: u64,
+    free: u64,
+    available: u64,
+) -> (u64, u64, u64) {
+    let size = blocks.saturating_mul(block);
+    let free_bytes = free.saturating_mul(block);
+    let available_bytes = available.saturating_mul(block);
+    (size, size.saturating_sub(free_bytes), available_bytes)
+}
+
 /// Size, used and available bytes of the file system mounted at `path`.
 #[expect(unsafe_code, reason = "statvfs is only reached through libc")]
 pub(super) fn usage(path: &str) -> Option<(u64, u64, u64)> {
@@ -323,6 +335,5 @@ pub(super) fn usage(path: &str) -> Option<(u64, u64, u64)> {
         u64::from(stat.f_bfree),
         u64::from(stat.f_bavail),
     );
-    let size = blocks * block;
-    Some((size, size.saturating_sub(free * block), available * block))
+    Some(scale_statvfs_bytes(block, blocks, free, available))
 }

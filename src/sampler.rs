@@ -16,7 +16,7 @@ use devices::{
 };
 use io_read::{push_u32, read_text};
 use processes::{AppIndex, Tracked};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -438,7 +438,11 @@ impl Sampler {
 
     fn read_net_links(&mut self, system: &mut System, seconds: Option<f64>, focus: Option<Focus>) {
         let per_second = |bytes: u64| seconds.map_or(0.0, |s| bytes as f64 / s);
-        let links: Vec<_> = procfs::parse_net_dev(&self.text)
+        let parsed = procfs::parse_net_dev(&self.text);
+        let live: HashSet<&str> = parsed.iter().map(|(name, _, _)| *name).collect();
+        self.physical_links
+            .retain(|name, _| live.contains(name.as_str()));
+        let links: Vec<_> = parsed
             .into_iter()
             .filter(|(name, _, _)| *name != "lo")
             .map(|(name, received, sent)| {
@@ -487,11 +491,17 @@ impl Sampler {
     fn read_disk_stats(&mut self, system: &mut System, seconds: Option<f64>, focus: Option<Focus>) {
         let per_second = |bytes: u64| seconds.map_or(0.0, |s| bytes as f64 / s);
         // Partitions, device mapper and RAID devices repeat what their disks do.
-        let counters: HashMap<String, DiskCounters> = procfs::parse_diskstats(&self.text)
+        let parsed = procfs::parse_diskstats(&self.text);
+        let live: HashSet<&str> = parsed.iter().map(|(name, _)| *name).collect();
+        self.physical_disks
+            .retain(|name, _| live.contains(name.as_str()));
+        let counters: HashMap<String, DiskCounters> = parsed
             .into_iter()
             .filter(|(name, _)| is_physical(&mut self.physical_disks, "/sys/block", name))
             .map(|(name, counters)| (name.to_owned(), counters))
             .collect();
+        self.disk_facts
+            .retain(|name, _| counters.contains_key(name));
         let before = &self.disks;
         let (read, written) = counters
             .iter()
@@ -585,7 +595,13 @@ impl Sampler {
             detail.processes = fs::read_dir("/proc").map_or(0, |entries| {
                 entries
                     .flatten()
-                    .filter(|entry| entry.file_name().as_bytes()[0].is_ascii_digit())
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .as_bytes()
+                            .first()
+                            .is_some_and(u8::is_ascii_digit)
+                    })
                     .count() as u64
             });
         }
@@ -617,7 +633,11 @@ impl Sampler {
         if read_text("/proc/self/mountinfo", &mut self.text).is_err() {
             return Vec::new();
         }
-        procfs::parse_mountinfo(&self.text)
+        let mounts = procfs::parse_mountinfo(&self.text);
+        let live_sources: HashSet<&str> = mounts.iter().map(|m| m.source.as_str()).collect();
+        self.disks_of_source
+            .retain(|source, _| live_sources.contains(source.as_str()));
+        mounts
             .into_iter()
             .filter_map(|mount| {
                 let (size, used, available) = usage(&mount.mount_point)?;
