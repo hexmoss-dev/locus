@@ -14,6 +14,7 @@ fn sparkline_decimates_300_samples_and_preserves_peaks() {
         48.0,
         SPARK_LINE_WIDTH,
         MAX_SPARKLINE_POINTS,
+        true,
     )
     .expect("series with 300 samples traces");
     assert!(
@@ -49,6 +50,7 @@ fn flat_series_collapses_to_two_segments() {
         48.0,
         SPARK_LINE_WIDTH,
         MAX_SPARKLINE_POINTS,
+        true,
     )
     .expect("flat series traces");
     assert_eq!(line.len(), 2);
@@ -65,7 +67,36 @@ fn single_sample_returns_none_without_degenerate_path() {
             48.0,
             SPARK_LINE_WIDTH,
             MAX_SPARKLINE_POINTS,
+            true,
         )
         .is_none()
     );
+}
+
+#[test]
+fn trace_series_without_fill_skips_fill_allocation() {
+    let samples = [10.0, 40.0, 25.0, 80.0, 60.0];
+    let (line_with, _) = trace_series(
+        SeriesWindow::from_slice(&samples),
+        100.0,
+        60,
+        48.0,
+        LINE_WIDTH,
+        MAX_CHART_POINTS,
+        true,
+    )
+    .expect("with fill");
+    let (line_without, fill_without) = trace_series(
+        SeriesWindow::from_slice(&samples),
+        100.0,
+        60,
+        48.0,
+        LINE_WIDTH,
+        MAX_CHART_POINTS,
+        false,
+    )
+    .expect("without fill");
+    assert_eq!(fill_without.len(), 0);
+    assert_eq!(fill_without.capacity(), 0);
+    assert_eq!(line_without.len(), line_with.len());
 }
