@@ -34,7 +34,8 @@ fn cards_named_from_pci_ids() {
 
 #[test]
 fn a_card_asleep_is_left_asleep() {
-    let device = std::env::temp_dir().join(format!("locus-gpu-{}", std::process::id()));
+    let dir = crate::test_fixtures::TestDir::new("gpu");
+    let device = dir.path();
     let hwmon = device.join("hwmon/hwmon3");
     fs::create_dir_all(device.join("power")).unwrap();
     fs::create_dir_all(&hwmon).unwrap();
@@ -48,7 +49,7 @@ fn a_card_asleep_is_left_asleep() {
         fs::write(device.join(file), value).unwrap();
     }
     let card = Card::from_device(
-        &device,
+        device,
         Arc::from("0000:2d:00.0"),
         None,
         Some(hwmon.as_path()),
@@ -62,7 +63,6 @@ fn a_card_asleep_is_left_asleep() {
 
     fs::write(device.join("power/runtime_status"), "suspended\n").unwrap();
     let asleep = card.read(false, &mut scratch);
-    fs::remove_dir_all(&device).unwrap();
     assert_eq!(asleep.usage, Some(0.0));
     assert!(asleep.asleep && !awake.asleep);
     assert_eq!((asleep.memory, asleep.temperature), (None, None));
