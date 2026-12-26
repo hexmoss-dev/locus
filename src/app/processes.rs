@@ -33,17 +33,34 @@ impl LocusApp {
                         row.stopped = sample.stopped;
                     }
                 } else {
-                    let members: Vec<&ProcessSample> = row
+                    let mut count = 0usize;
+                    let mut cpu = 0.0;
+                    let mut memory = 0u64;
+                    let mut disk: Option<u64> = None;
+                    let mut gpu: Option<f64> = None;
+                    let mut stopped = true;
+                    for sample in row
                         .pids
                         .iter()
                         .filter_map(|(pid, _)| by_pid.get(pid).copied())
-                        .collect();
-                    if !members.is_empty() {
-                        row.cpu = members.iter().map(|p| p.cpu).sum();
-                        row.memory = members.iter().map(|p| p.memory).sum();
-                        row.disk = members.iter().filter_map(|p| p.disk).reduce(|a, b| a + b);
-                        row.gpu = members.iter().filter_map(|p| p.gpu).reduce(f64::max);
-                        row.stopped = members.iter().all(|p| p.stopped);
+                    {
+                        count += 1;
+                        cpu += sample.cpu;
+                        memory += sample.memory;
+                        if let Some(d) = sample.disk {
+                            disk = Some(disk.map_or(d, |cur| cur + d));
+                        }
+                        if let Some(g) = sample.gpu {
+                            gpu = Some(gpu.map_or(g, |cur| cur.max(g)));
+                        }
+                        stopped &= sample.stopped;
+                    }
+                    if count > 0 {
+                        row.cpu = cpu;
+                        row.memory = memory;
+                        row.disk = disk;
+                        row.gpu = gpu;
+                        row.stopped = stopped;
                     }
                 }
             }

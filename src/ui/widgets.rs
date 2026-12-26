@@ -187,9 +187,10 @@ pub fn top_processes_section(
 }
 
 /// Mounted file systems card list using `LevelBar::warn_at(0.8).danger_at(0.9)`.
-pub fn file_systems_section(filesystems: &[FileSystem]) -> Section<Message> {
+pub fn file_systems_section(filesystems: &[&FileSystem]) -> Section<Message> {
     let rows: Vec<View<Message>> = filesystems
         .iter()
+        .copied()
         .map(|fs| {
             let share = if fs.size > 0 {
                 (fs.used as f64 / fs.size as f64).clamp(0.0, 1.0) as f32
