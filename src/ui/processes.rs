@@ -163,22 +163,45 @@ fn header_with_total(total: String, title: String) -> View<Message> {
     .into()
 }
 
-fn visible_columns(content_width: f32, has_gpu: bool) -> Vec<ProcessSortColumn> {
-    let mut cols = vec![
-        ProcessSortColumn::Name,
-        ProcessSortColumn::Cpu,
-        ProcessSortColumn::Memory,
-    ];
+#[derive(Clone, Copy)]
+struct ProcessColumns {
+    cols: [ProcessSortColumn; 6],
+    len: usize,
+}
+
+impl ProcessColumns {
+    fn as_slice(&self) -> &[ProcessSortColumn] {
+        &self.cols[..self.len]
+    }
+}
+
+impl std::ops::Deref for ProcessColumns {
+    type Target = [ProcessSortColumn];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+fn visible_columns(content_width: f32, has_gpu: bool) -> ProcessColumns {
+    let mut cols = [ProcessSortColumn::Name; 6];
+    cols[0] = ProcessSortColumn::Name;
+    cols[1] = ProcessSortColumn::Cpu;
+    cols[2] = ProcessSortColumn::Memory;
+    let mut len = 3;
     if content_width >= 600.0 {
-        cols.push(ProcessSortColumn::Disk);
+        cols[len] = ProcessSortColumn::Disk;
+        len += 1;
     }
     if has_gpu && content_width >= 680.0 {
-        cols.push(ProcessSortColumn::Gpu);
+        cols[len] = ProcessSortColumn::Gpu;
+        len += 1;
     }
     if content_width >= 760.0 {
-        cols.push(ProcessSortColumn::Pid);
+        cols[len] = ProcessSortColumn::Pid;
+        len += 1;
     }
-    cols
+    ProcessColumns { cols, len }
 }
 
 fn process_table_columns(
@@ -284,7 +307,7 @@ fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> 
     let mem_total = props.system.memory.total.max(1);
     let has_gpu = !props.system.gpus.is_empty();
     let col_kinds = visible_columns(props.content_width, has_gpu);
-    let columns = process_table_columns(&col_kinds, props.system, mem_total);
+    let columns = process_table_columns(col_kinds.as_slice(), props.system, mem_total);
 
     let rows = Rc::clone(props.rows);
     let selected_index = props
@@ -295,6 +318,7 @@ fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> 
         && rows.iter().any(|r| r.expanded.is_some() || r.depth > 0);
 
     let visual_sort = col_kinds
+        .as_slice()
         .iter()
         .position(|&c| c == props.sort.column)
         .map(|column| Sorted {
@@ -305,13 +329,13 @@ fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> 
     let rows_for_cells = Rc::clone(&rows);
     let rows_for_tree = Rc::clone(&rows);
     let rows_for_menu = Rc::clone(&rows);
-    let col_kinds_for_cells = col_kinds.clone();
 
     let mut tbl = table(columns, rows.len(), move |row_idx, col_idx| {
         let Some(item) = rows_for_cells.get(row_idx) else {
             return label("").into();
         };
-        let col = col_kinds_for_cells
+        let col = col_kinds
+            .as_slice()
             .get(col_idx)
             .copied()
             .unwrap_or(ProcessSortColumn::Name);
@@ -320,6 +344,7 @@ fn build_table(props: &ProcessesProps<'_>, top_clearance: f32) -> View<Message> 
     .row_height(40.0)
     .sorted(visual_sort, move |sorted| {
         let column = col_kinds
+            .as_slice()
             .get(sorted.column)
             .copied()
             .unwrap_or(ProcessSortColumn::Cpu);

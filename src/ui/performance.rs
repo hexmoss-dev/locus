@@ -373,13 +373,12 @@ fn disk_page_view(ctx: &PerformanceContext<'_>, disk: &Disk) -> Page<Message> {
     ];
 
     if let Some(all_fs) = &system.filesystems {
-        let matching: Vec<_> = all_fs
+        let matching: Vec<&crate::sampler::FileSystem> = all_fs
             .iter()
             .filter(|fs| fs.disks.iter().any(|d| d == &disk.name))
-            .cloned()
             .collect();
-        let shown = if matching.is_empty() {
-            all_fs.clone()
+        let shown: Vec<&crate::sampler::FileSystem> = if matching.is_empty() {
+            all_fs.iter().collect()
         } else {
             matching
         };

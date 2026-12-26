@@ -93,22 +93,24 @@ pub fn page(props: &ServicesProps<'_>) -> Page<Message> {
 }
 
 fn build_pinned_block(props: &ServicesProps<'_>) -> Option<View<Message>> {
-    let failed = props
-        .all_rows
-        .iter()
-        .filter(|r| r.state.active == "failed")
-        .count();
     let mut items: Vec<View<Message>> = Vec::new();
-    if failed > 0 && props.filter != ServiceFilter::Failed {
-        let msg = tr!("services-failed", count = failed);
-        items.push(
-            banner(msg)
-                .action(
-                    tr!("services-show-failed"),
-                    Message::SetServiceFilter(ServiceFilter::Failed),
-                )
-                .into(),
-        );
+    if props.filter != ServiceFilter::Failed {
+        let failed = props
+            .all_rows
+            .iter()
+            .filter(|r| r.state.active == "failed")
+            .count();
+        if failed > 0 {
+            let msg = tr!("services-failed", count = failed);
+            items.push(
+                banner(msg)
+                    .action(
+                        tr!("services-show-failed"),
+                        Message::SetServiceFilter(ServiceFilter::Failed),
+                    )
+                    .into(),
+            );
+        }
     }
     if props.search_open {
         let field = search_entry(
@@ -271,18 +273,35 @@ fn service_cell(item: &ServiceRow, col: ServiceSortColumn) -> View<Message> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ServiceColumns {
+    cols: [ServiceSortColumn; 4],
+    len: usize,
+}
+
+impl ServiceColumns {
+    fn as_slice(&self) -> &[ServiceSortColumn] {
+        &self.cols[..self.len]
+    }
+}
+
 fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
-    let mut col_kinds = vec![ServiceSortColumn::Name, ServiceSortColumn::State];
+    let mut cols = [ServiceSortColumn::Name; 4];
+    cols[0] = ServiceSortColumn::Name;
+    cols[1] = ServiceSortColumn::State;
+    let mut len = 2;
     let mut columns = vec![
         TableColumn::new(tr!("column-service")).fill(),
         TableColumn::new(tr!("column-state")).width(116.0),
     ];
     if props.content_width >= 560.0 {
-        col_kinds.push(ServiceSortColumn::Startup);
+        cols[len] = ServiceSortColumn::Startup;
+        len += 1;
         columns.push(TableColumn::new(tr!("page-startup")).width(96.0));
     }
     if props.content_width >= 660.0 {
-        col_kinds.push(ServiceSortColumn::Memory);
+        cols[len] = ServiceSortColumn::Memory;
+        len += 1;
         columns.push(
             TableColumn::new(tr!("device-memory"))
                 .width(92.0)
@@ -290,6 +309,7 @@ fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
                 .sort_desc_first(),
         );
     }
+    let col_kinds = ServiceColumns { cols, len };
 
     let rows = Rc::clone(props.visible_rows);
     let selected_idx = props
@@ -297,6 +317,7 @@ fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
         .and_then(|name| rows.iter().position(|r| r.state.name == name));
     let scope = props.scope;
     let visual_sort = col_kinds
+        .as_slice()
         .iter()
         .position(|&c| c == props.sort.column)
         .map(|column| Sorted {
@@ -306,13 +327,13 @@ fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
 
     let rows_cells = Rc::clone(&rows);
     let rows_menu = Rc::clone(&rows);
-    let col_kinds_for_cells = col_kinds.clone();
 
     table(columns, rows.len(), move |row_idx, col_idx| {
         let Some(item) = rows_cells.get(row_idx) else {
             return label("").into();
         };
-        let col = col_kinds_for_cells
+        let col = col_kinds
+            .as_slice()
             .get(col_idx)
             .copied()
             .unwrap_or(ServiceSortColumn::Name);
@@ -321,6 +342,7 @@ fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
     .row_height(42.0)
     .sorted(visual_sort, move |sorted| {
         let column = col_kinds
+            .as_slice()
             .get(sorted.column)
             .copied()
             .unwrap_or(ServiceSortColumn::Name);
