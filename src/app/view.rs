@@ -176,6 +176,7 @@ impl LocusApp {
 
         let history = self.history.borrow();
         let page = self.build_active_page(cx, &history, &palette, content_width);
+        drop(history);
 
         let proc_det = self
             .process_details_cache
@@ -189,18 +190,24 @@ impl LocusApp {
             .map(|(_, d)| d);
 
         let info_panel = details::view(&details::DetailsProps {
+            open: self.details_open,
+            sample_gen: self.sample_gen,
             active_page: &self.active_page,
-            selected_process: self.selected_process_row(),
+            process_rows: &self.process_rows,
+            selected_process: self.selected_process.as_ref(),
             process_details: proc_det,
             details_tab: self.details_tab,
+            service_rows: &self.service_visible,
             selected_service: self.selected_service_row(),
             service_scope: self.service_scope,
             service_details: svc_det,
             service_log: &self.service_log_snippet,
-            history: &history,
+            history: &self.history,
             range: self.settings.graph_range,
             interval_secs,
-            palette: &palette,
+            binary_units: self.settings.binary_units,
+            scheme: cx.style().scheme,
+            density: cx.style().density,
         });
 
         let mut body = Body::sidebar(side, page)
