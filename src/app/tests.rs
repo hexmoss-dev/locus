@@ -786,6 +786,39 @@ fn stale_full_log_after_close_or_scope_change_is_ignored() {
     );
 }
 
+#[test]
+fn escape_closes_active_search_bar_unless_modal_is_open() {
+    let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+        LocusApp::new_with_writer(
+            sender,
+            Settings::default(),
+            SettingsWriter::with_path(None, Duration::from_secs(1)),
+        )
+    });
+
+    driver.send(Message::ToggleProcessSearch);
+    driver.send(Message::ProcessSearchChanged("worker".into()));
+    assert!(driver.with(|app| app.process_search_open && app.process_search_query == "worker"));
+
+    // While a modal dialog is open, Escape must not close the search bar underneath.
+    driver.send(Message::OpenPreferences);
+    driver.shortcut("Escape");
+    assert!(driver.with(|app| app.process_search_open && app.process_search_query == "worker"));
+    driver.send(Message::ClosePreferences);
+
+    // Without a modal overlay, Escape closes Processes search and clears the query.
+    driver.shortcut("Escape");
+    assert!(driver.with(|app| !app.process_search_open && app.process_search_query.is_empty()));
+
+    // Repeat on Services page.
+    driver.send(Message::SelectPage(PageId::Services));
+    driver.send(Message::ToggleServiceSearch);
+    driver.send(Message::ServiceSearchChanged("sshd".into()));
+    assert!(driver.with(|app| app.service_search_open && app.service_search_query == "sshd"));
+    driver.shortcut("Escape");
+    assert!(driver.with(|app| !app.service_search_open && app.service_search_query.is_empty()));
+}
+
 #[cfg(feature = "demo")]
 #[test]
 fn demo_app_renders_all_five_screenshot_views_with_synthetic_data() {

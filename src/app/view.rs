@@ -225,12 +225,22 @@ impl LocusApp {
         if self.systemd_available {
             body = body.shortcut("<Alt>2", Message::SelectPage(PageId::Services));
         }
+        let no_modal = !self.preferences_open
+            && !self.add_app_open
+            && self.full_log.is_none()
+            && self.confirm.is_none();
         match self.active_page {
             PageId::Processes => {
                 body = body.shortcut("<Control>f", Message::ToggleProcessSearch);
+                if no_modal && self.process_search_open {
+                    body = body.shortcut("Escape", Message::ToggleProcessSearch);
+                }
             }
             PageId::Services => {
                 body = body.shortcut("<Control>f", Message::ToggleServiceSearch);
+                if no_modal && self.service_search_open {
+                    body = body.shortcut("Escape", Message::ToggleServiceSearch);
+                }
             }
             _ => {}
         }
