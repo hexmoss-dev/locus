@@ -243,3 +243,78 @@ fn add_socket_inodes_from_stops_at_scan_cap() {
     assert_eq!(remaining, 0);
     assert_eq!(inodes.len(), 3);
 }
+
+#[test]
+fn read_proc_text_stops_at_byte_limit_and_rejects_fifo() {
+    let pid = std::process::id();
+    let path = std::env::temp_dir().join(format!("locus-proc-huge-{pid}.txt"));
+    let _cleanup = RemovePathGuard(path.clone());
+    let limit = usize::try_from(MAX_PROC_TEXT_BYTES).unwrap();
+    fs::write(&path, "a".repeat(limit + 4096)).unwrap();
+
+    let text = read_proc_text(&path).unwrap();
+    assert_eq!(
+        text.len(),
+        limit,
+        "read_proc_text must stop at MAX_PROC_TEXT_BYTES"
+    );
+
+    let fifo = std::env::temp_dir().join(format!("locus-proc-fifo-{pid}"));
+    let _fifo_cleanup = RemovePathGuard(fifo.clone());
+    let _ = fs::remove_file(&fifo);
+    let status = Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(status.success(), "mkfifo failed");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fifo_for_thread = fifo.clone();
+    let handle = std::thread::spawn(move || {
+        let _ = tx.send(read_proc_text(&fifo_for_thread));
+    });
+    if let Ok(result) = rx.recv_timeout(std::time::Duration::from_millis(500)) {
+        handle.join().unwrap();
+        assert!(result.is_err(), "FIFO path must be rejected");
+    } else {
+        drop(fs::OpenOptions::new().write(true).open(&fifo));
+        let _ = handle.join();
+        panic!("read_proc_text blocked on FIFO");
+    }
+}
+
+#[test]
+fn collect_matching_sockets_stops_at_byte_budget_and_finds_early_entries() {
+    let pid = std::process::id();
+    let path = std::env::temp_dir().join(format!("locus-net-table-{pid}.txt"));
+    let _cleanup = RemovePathGuard(path.clone());
+
+    let mut table = String::from(
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
+    );
+    table.push_str(
+        "   0: 0100007F:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1001 1 0000000000000000 100 0 0 10 0\n",
+    );
+    for idx in 1..40_u32 {
+        use std::fmt::Write;
+        let _ = writeln!(
+            table,
+            "{idx:4}: 0100007F:0400 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 {} 1 0000000000000000 100 0 0 10 0",
+            3000 + u64::from(idx)
+        );
+    }
+    table.push_str(
+        "  40: 0100007F:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2002 1 0000000000000000 100 0 0 10 0\n",
+    );
+    fs::write(&path, &table).unwrap();
+
+    let inodes: HashSet<u64> = [1001, 2002].into_iter().collect();
+    let mut found = HashMap::new();
+    collect_matching_sockets(&path, &inodes, 1024, &mut found);
+
+    assert!(
+        found.contains_key(&1001),
+        "socket within byte budget must be found"
+    );
+    assert!(
+        !found.contains_key(&2002),
+        "socket past byte budget must not be read"
+    );
+}

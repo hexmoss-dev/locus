@@ -304,7 +304,7 @@ fn scheduling_of_a_process() {
 fn sockets_in_either_family() {
     let text = "  sl  local_address rem_address   st tx:rx rt:t re uid timeout inode\n\
                 \x20  0: 0100007F:1F90 00000000:0000 0A 0:0 0:0 0 1000 0 12345 1\n";
-    let sockets = parse_sockets(text);
+    let sockets: Vec<Socket> = text.lines().skip(1).filter_map(parse_socket_line).collect();
     assert_eq!(sockets[0].inode, 12345);
     assert_eq!(sockets[0].state, 10);
     if cfg!(target_endian = "little") {
