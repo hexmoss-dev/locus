@@ -87,7 +87,7 @@ find %{buildroot} -type d -exec chmod 00755 {} +
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
-appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
+appstreamcli validate --no-net --pedantic %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
 test -x %{buildroot}%{_bindir}/locus
 
 %files -f %{name}.lang

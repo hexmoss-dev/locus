@@ -39,7 +39,7 @@ check:
     cargo fmt --check
     cargo clippy --all-targets --locked -- -D warnings
     desktop-file-validate data/{{app_id}}.desktop
-    appstreamcli validate --no-net data/{{app_id}}.metainfo.xml
+    appstreamcli validate --no-net --pedantic data/{{app_id}}.metainfo.xml
 
 # Unit and catalog tests.
 test:
