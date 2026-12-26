@@ -79,6 +79,7 @@ pub fn sparkline<M: 'static>(
         height,
         SPARK_LINE_WIDTH,
         MAX_SPARKLINE_POINTS,
+        true,
     ) {
         layers.push(fill_path(fill, color, SPARK_FILL_ALPHA, "primary-fill"));
         layers.push(stroke_path(line, SPARK_LINE_WIDTH, color, "primary-line"));
@@ -91,6 +92,7 @@ pub fn sparkline<M: 'static>(
             height,
             SPARK_LINE_WIDTH,
             MAX_SPARKLINE_POINTS,
+            false,
         )
     {
         layers.push(stroke_path(line, 1.25, sec_color, "secondary-line"));
@@ -129,6 +131,7 @@ pub fn chart<M: 'static>(
             height,
             LINE_WIDTH,
             MAX_CHART_POINTS,
+            entry.fill,
         ) {
             if entry.fill {
                 layers.push(fill_path(fill, entry.color, FILL_ALPHA, ("fill", idx)));
@@ -197,6 +200,7 @@ pub fn mini_chart<M: 'static>(
         height,
         SPARK_LINE_WIDTH,
         MAX_MINI_CHART_POINTS,
+        true,
     ) {
         layers.push(fill_path(fill, color, FILL_ALPHA, "fill"));
         layers.push(stroke_path(line, SPARK_LINE_WIDTH, color, "line"));
@@ -333,6 +337,7 @@ fn trace_series(
     height: f32,
     line_width: f32,
     max_points: usize,
+    with_fill: bool,
 ) -> Option<(Vec<Segment>, Vec<Segment>)> {
     if values.len() < 2 || ceiling <= 0.0 || height <= 0.0 {
         return None;
@@ -342,16 +347,25 @@ fn trace_series(
         return None;
     }
     let mut line = Vec::with_capacity(points.len());
-    let mut fill = Vec::with_capacity(points.len() + 3);
     let (first_x, first_y) = points[0];
     line.push(Segment::Move(first_x, first_y));
-    fill.push(Segment::Move(first_x, 1.0));
-    fill.push(Segment::Line(first_x, first_y));
+    let mut fill = if with_fill {
+        let mut fill = Vec::with_capacity(points.len() + 3);
+        fill.push(Segment::Move(first_x, 1.0));
+        fill.push(Segment::Line(first_x, first_y));
+        fill
+    } else {
+        Vec::new()
+    };
     for &(x, y) in &points[1..] {
         line.push(Segment::Line(x, y));
-        fill.push(Segment::Line(x, y));
+        if with_fill {
+            fill.push(Segment::Line(x, y));
+        }
     }
-    fill.extend([Segment::Line(1.0, 1.0), Segment::Close]);
+    if with_fill {
+        fill.extend([Segment::Line(1.0, 1.0), Segment::Close]);
+    }
     Some((line, fill))
 }
 
