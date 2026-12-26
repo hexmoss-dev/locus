@@ -161,6 +161,56 @@ pub(super) fn link_detail(
     }
 }
 
+struct IfAddrs(*mut libc::ifaddrs);
+
+impl Drop for IfAddrs {
+    #[expect(unsafe_code, reason = "freeifaddrs is only reached through libc")]
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was allocated by `libc::getifaddrs` and is freed once on drop.
+            unsafe { libc::freeifaddrs(self.0) };
+        }
+    }
+}
+
+#[expect(unsafe_code, reason = "getifaddrs entries carry raw C pointers")]
+pub(super) unsafe fn parse_ifaddr_entry(
+    name: *const libc::c_char,
+    address: *const libc::sockaddr,
+) -> Option<(String, std::net::IpAddr)> {
+    if name.is_null() || address.is_null() {
+        return None;
+    }
+    // SAFETY: caller provides a valid entry from getifaddrs with non-null NUL-terminated `name`
+    // and `address` backing its `sa_family` payload; unaligned reads avoid strict-alignment UB
+    // when `sockaddr` is only 2-byte aligned.
+    unsafe {
+        let iface = CStr::from_ptr(name).to_string_lossy().into_owned();
+        match i32::from((*address).sa_family) {
+            libc::AF_INET => {
+                let ip = address
+                    .cast::<libc::sockaddr_in>()
+                    .read_unaligned()
+                    .sin_addr
+                    .s_addr;
+                Some((
+                    iface,
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::from(u32::from_be(ip))),
+                ))
+            }
+            libc::AF_INET6 => {
+                let ip = address
+                    .cast::<libc::sockaddr_in6>()
+                    .read_unaligned()
+                    .sin6_addr
+                    .s6_addr;
+                Some((iface, std::net::IpAddr::V6(std::net::Ipv6Addr::from(ip))))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The IPv4 and IPv6 addresses of each interface.
 #[expect(unsafe_code, reason = "getifaddrs is only reached through libc")]
 pub(super) fn interface_addresses() -> HashMap<String, (Vec<String>, Vec<String>)> {
@@ -170,34 +220,21 @@ pub(super) fn interface_addresses() -> HashMap<String, (Vec<String>, Vec<String>
     if unsafe { libc::getifaddrs(&raw mut list) } != 0 {
         return addresses;
     }
-    let mut entry = list;
+    let guard = IfAddrs(list);
+    let mut entry = guard.0;
     while !entry.is_null() {
-        // SAFETY: `entry` is a node of the list, alive until freeifaddrs below, whose name is
-        // NUL-terminated and whose address, where not null, is as long as its family says.
+        // SAFETY: `entry` is a node of `guard.0`, alive until `guard` drops.
         unsafe {
-            let name = CStr::from_ptr((*entry).ifa_name).to_string_lossy();
-            let address = (*entry).ifa_addr;
-            if !address.is_null() {
-                let found = addresses.entry(name.into_owned()).or_default();
-                match i32::from((*address).sa_family) {
-                    libc::AF_INET => {
-                        let ip = (*address.cast::<libc::sockaddr_in>()).sin_addr.s_addr;
-                        found
-                            .0
-                            .push(std::net::Ipv4Addr::from(u32::from_be(ip)).to_string());
-                    }
-                    libc::AF_INET6 => {
-                        let ip = (*address.cast::<libc::sockaddr_in6>()).sin6_addr.s6_addr;
-                        found.1.push(std::net::Ipv6Addr::from(ip).to_string());
-                    }
-                    _ => {}
+            if let Some((name, ip)) = parse_ifaddr_entry((*entry).ifa_name, (*entry).ifa_addr) {
+                let found = addresses.entry(name).or_default();
+                match ip {
+                    std::net::IpAddr::V4(v4) => found.0.push(v4.to_string()),
+                    std::net::IpAddr::V6(v6) => found.1.push(v6.to_string()),
                 }
             }
             entry = (*entry).ifa_next;
         }
     }
-    // SAFETY: `list` came from getifaddrs and nothing refers to it any longer.
-    unsafe { libc::freeifaddrs(list) };
     addresses
 }
 
