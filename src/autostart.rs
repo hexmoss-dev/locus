@@ -232,8 +232,19 @@ fn set_enabled_in(entry: &Entry, enabled: bool, user: &Path) -> io::Result<()> {
     save(&file, user, &entry.id)
 }
 
+fn valid_desktop_id(id: &str) -> bool {
+    !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', '\0'])
+}
+
 /// Has an installed app start with the session, by the name of its desktop file.
 pub fn add(desktop_id: &str) -> io::Result<()> {
+    let id = desktop_id.strip_suffix(".desktop").unwrap_or(desktop_id);
+    if !valid_desktop_id(desktop_id) || !valid_desktop_id(id) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid desktop id: {desktop_id}"),
+        ));
+    }
     let user = user_folder().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
@@ -253,16 +264,28 @@ pub fn add(desktop_id: &str) -> io::Result<()> {
         ));
     };
     let file = KeyFile::load(&source)?;
-    save(&file, &user, desktop_id.trim_end_matches(".desktop"))
+    save(&file, &user, id)
 }
 
 fn save(file: &KeyFile, folder: &Path, id: &str) -> io::Result<()> {
+    if !valid_desktop_id(id) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid desktop id: {id}"),
+        ));
+    }
     fs::create_dir_all(folder)?;
     file.save(&folder.join(format!("{id}.desktop")))
 }
 
 /// Takes the app from the user's folder.
 pub fn remove(entry: &Entry) -> io::Result<()> {
+    if !entry.in_user_folder {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "cannot remove system autostart entry",
+        ));
+    }
     fs::remove_file(&entry.path)
 }
 
