@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.5.2
+Version:        0.5.3
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,11 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Sat Dec 26 2026 sachesi <xsachesi@pm.me> - 0.5.3-1
+- Cap /proc cmdline and environ reads and bound scanned process threads and file descriptors
+- Deduplicate fdinfo reads in process details and let idle blocking worker threads exit
+- Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.9.0
+
 * Thu Dec 24 2026 sachesi <xsachesi@pm.me> - 0.5.2-1
 - Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.8.3
 

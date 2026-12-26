@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.3" date="2026-12-26">
+      <description>
+        <p>Process sampling caps /proc command-line and environment reads, process details bound thread and file descriptor scans while deduplicating fdinfo lookups, idle background worker threads exit when unused, and System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.9.0.</p>
+        <p xml:lang="uk">Збір даних про процеси обмежує читання командного рядка й середовища з /proc, перегляд деталей процесу обмежує сканування потоків і дескрипторів файлів із дедуплікацією читання fdinfo, неактивні фонові потоки завершуються, а Системний монітор збирається з meridian-toolkit, meridian-desktop та meridian-i18n 0.9.0.</p>
+        <p xml:lang="ru">Сбор данных о процессах ограничивает чтение командной строки и окружения из /proc, просмотр сведений о процессе ограничивает сканирование потоков и файловых дескрипторов с дедупликацией чтения fdinfo, простаивающие фоновые потоки завершаются, а Системный монитор собирается с meridian-toolkit, meridian-desktop и meridian-i18n 0.9.0.</p>
+      </description>
+    </release>
     <release version="0.5.2" date="2026-12-24">
       <description>
         <p>System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.8.3.</p>
