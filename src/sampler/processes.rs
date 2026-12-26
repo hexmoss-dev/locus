@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::mem::MaybeUninit;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -378,13 +378,39 @@ pub(super) fn track(
     })
 }
 
+/// Upper bound on `/proc/<pid>/fd` entries inspected per process during a GPU
+/// client rescan so high-fd processes cannot stall a sampler tick.
+pub(super) const MAX_GPU_FD_SCAN: usize = 4096;
+
+pub(super) fn scan_drm_fds_in(
+    fd_dir: &Path,
+    limit: usize,
+    mut on_drm_fd: impl FnMut(u32),
+) -> io::Result<usize> {
+    let mut scanned = 0;
+    for entry in fs::read_dir(fd_dir)?.flatten().take(limit) {
+        scanned += 1;
+        let Ok(target) = fs::read_link(entry.path()) else {
+            continue;
+        };
+        if !target.as_os_str().as_bytes().starts_with(b"/dev/dri/") {
+            continue;
+        }
+        let Some(fd) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        on_drm_fd(fd);
+    }
+    Ok(scanned)
+}
+
 /// The time each kind of engine of each card has spent on the work of the process, by card
 /// and engine. A client of a card that an earlier process shares, having started this one
 /// or been started by it, is left to that process, which then has all of its time.
 ///
 /// Reads only the clients in `fds` unless told to `rescan`, or one of them is no longer a
-/// client; then it looks through every open file of the process and puts the clients
-/// found in `fds`.
+/// client; then it looks through open files of the process up to `MAX_GPU_FD_SCAN` and
+/// puts the clients found in `fds`.
 pub(super) fn gpu_engines(
     pid: u32,
     fds: &mut Vec<u32>,
@@ -398,20 +424,12 @@ pub(super) fn gpu_engines(
     }
     fds.clear();
     let mut engines = Engines::new();
-    for entry in fs::read_dir(proc_path(path, pid, "fd"))?.flatten() {
-        let Ok(target) = fs::read_link(entry.path()) else {
-            continue;
-        };
-        if !target.as_os_str().as_bytes().starts_with(b"/dev/dri/") {
-            continue;
-        }
-        let Some(fd) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
-            continue;
-        };
+    let fd_dir = PathBuf::from(proc_path(path, pid, "fd"));
+    scan_drm_fds_in(&fd_dir, MAX_GPU_FD_SCAN, |fd| {
         if add_client(pid, fd, &mut engines, &mut Vec::new(), path, text, clients).is_some() {
             fds.push(fd);
         }
-    }
+    })?;
     Ok(engines)
 }
 

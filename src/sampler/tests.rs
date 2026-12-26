@@ -365,3 +365,60 @@ fn cpu_sensor_prefers_labeled_hwmon_and_falls_back_to_arm_thermal_zone() {
     assert_eq!(hwmon_sensor, k10.join("temp2_input"));
     assert_eq!(devices::millidegrees(&hwmon_sensor), Some(52.5));
 }
+
+#[test]
+fn sampler_prunes_removed_disk_and_link_caches() {
+    let mut sampler = Sampler::new();
+    sampler
+        .physical_links
+        .insert("__stale_veth99".to_owned(), false);
+    sampler
+        .physical_disks
+        .insert("__stale_disk99".to_owned(), true);
+    sampler.disk_facts.insert(
+        "__stale_disk99".to_owned(),
+        devices::DiskFacts {
+            model: None,
+            rotational: false,
+            size: 512,
+            sensor: None,
+        },
+    );
+    sampler
+        .disks_of_source
+        .insert("/dev/__stale_src99".to_owned(), Vec::new());
+
+    let _ = sampler.sample(Scope {
+        filesystems: true,
+        focus: Some(Focus::Disk),
+        ..Scope::default()
+    });
+
+    assert!(!sampler.physical_links.contains_key("__stale_veth99"));
+    assert!(!sampler.physical_disks.contains_key("__stale_disk99"));
+    assert!(!sampler.disk_facts.contains_key("__stale_disk99"));
+    assert!(!sampler.disks_of_source.contains_key("/dev/__stale_src99"));
+}
+
+#[test]
+fn usage_mul_saturates_on_large_statvfs_counts() {
+    let (size, used, available) = devices::scale_statvfs_bytes(4096, u64::MAX, 10, u64::MAX);
+    assert_eq!(size, u64::MAX);
+    assert_eq!(used, u64::MAX - 40_960);
+    assert_eq!(available, u64::MAX);
+}
+
+#[test]
+fn gpu_engines_fd_scan_respects_max_gpu_fd_scan() {
+    let dir = TestDir::new("gpu-fd-cap");
+    for fd in 0..(processes::MAX_GPU_FD_SCAN + 64) {
+        let _ = std::os::unix::fs::symlink("/dev/null", dir.path().join(fd.to_string()));
+    }
+    let mut drm_hits = 0;
+    let scanned = processes::scan_drm_fds_in(dir.path(), processes::MAX_GPU_FD_SCAN, |_| {
+        drm_hits += 1;
+    })
+    .expect("scan fd directory");
+    assert_eq!(scanned, processes::MAX_GPU_FD_SCAN);
+    assert_eq!(drm_hits, 0);
+}
