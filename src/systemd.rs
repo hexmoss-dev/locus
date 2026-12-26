@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
+use std::os::fd::{AsRawFd, RawFd};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
 use zbus::proxy::MethodFlags;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
@@ -514,6 +515,203 @@ pub fn read_startup_telemetry(
     telemetry
 }
 
+/// Caps journalctl stdout so multi-megabyte log lines cannot exhaust worker memory.
+const MAX_JOURNAL_LOG_BYTES: usize = 2 * 1024 * 1024;
+/// Caps journalctl stderr captured for error reporting.
+const MAX_JOURNAL_STDERR_BYTES: usize = 16 * 1024;
+/// Bounds how long a stalled journalctl invocation can occupy a blocking worker.
+const JOURNAL_LOG_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[expect(unsafe_code, reason = "O_NONBLOCK on child pipes requires libc::fcntl")]
+fn set_nonblocking(fd: RawFd) -> io::Result<()> {
+    // SAFETY: `fd` is an open pipe descriptor owned by the spawned child process.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: adding O_NONBLOCK preserves the existing status flags on the open pipe.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[expect(
+    unsafe_code,
+    reason = "polling child pipes with a deadline requires libc::poll"
+)]
+fn poll_pipes(
+    stdout_fd: Option<RawFd>,
+    stderr_fd: Option<RawFd>,
+    remaining: Duration,
+) -> io::Result<i32> {
+    let mut fds = [
+        libc::pollfd {
+            fd: stdout_fd.unwrap_or(-1),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: stderr_fd.unwrap_or(-1),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    let timeout_ms = i32::try_from(remaining.as_millis())
+        .unwrap_or(i32::MAX)
+        .max(1);
+    // SAFETY: `fds` holds 2 initialized `pollfd` structs valid for the call.
+    let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout_ms) };
+    if ready < 0 {
+        let err = io::Error::last_os_error();
+        if err.kind() == io::ErrorKind::Interrupted {
+            return Ok(1);
+        }
+        return Err(err);
+    }
+    Ok(ready)
+}
+
+fn drain_pipe(pipe: &mut impl Read, out: &mut Vec<u8>, limit: usize) -> (bool, bool) {
+    let mut chunk = [0_u8; 4096];
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => return (true, false),
+            Ok(read) => {
+                let room = limit.saturating_sub(out.len());
+                let keep = read.min(room);
+                out.extend_from_slice(&chunk[..keep]);
+                if read > room {
+                    return (false, true);
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => return (false, false),
+            Err(_) => return (true, false),
+        }
+    }
+}
+
+struct PipeCapture {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    truncated: bool,
+    timed_out: bool,
+}
+
+fn read_child_pipes(
+    mut stdout: Option<ChildStdout>,
+    mut stderr: Option<ChildStderr>,
+    max_stdout: usize,
+    deadline: Instant,
+) -> io::Result<PipeCapture> {
+    let mut out_bytes = Vec::new();
+    let mut err_bytes = Vec::new();
+    let mut truncated = false;
+    let mut timed_out = false;
+
+    while stdout.is_some() || stderr.is_some() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            timed_out = true;
+            break;
+        }
+        let ready = poll_pipes(
+            stdout.as_ref().map(AsRawFd::as_raw_fd),
+            stderr.as_ref().map(AsRawFd::as_raw_fd),
+            remaining,
+        )?;
+        if ready == 0 {
+            timed_out = true;
+            break;
+        }
+        if let Some(pipe) = stdout.as_mut() {
+            let (eof, overflowed) = drain_pipe(pipe, &mut out_bytes, max_stdout);
+            if overflowed {
+                truncated = true;
+                break;
+            }
+            if eof {
+                stdout = None;
+            }
+        }
+        if let Some(pipe) = stderr.as_mut() {
+            let (eof, _) = drain_pipe(pipe, &mut err_bytes, MAX_JOURNAL_STDERR_BYTES);
+            if eof {
+                stderr = None;
+            }
+        }
+    }
+
+    Ok(PipeCapture {
+        stdout: out_bytes,
+        stderr: err_bytes,
+        truncated,
+        timed_out,
+    })
+}
+
+fn utf8_truncated(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(err) if err.error_len().is_none() => {
+            String::from_utf8_lossy(&bytes[..err.valid_up_to()]).into_owned()
+        }
+        Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+fn run_command_bounded(
+    command: &mut Command,
+    max_stdout: usize,
+    timeout: Duration,
+) -> Result<String, SystemdError> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let capture = (|| {
+        if let Some(ref pipe) = stdout {
+            set_nonblocking(pipe.as_raw_fd())?;
+        }
+        if let Some(ref pipe) = stderr {
+            set_nonblocking(pipe.as_raw_fd())?;
+        }
+        read_child_pipes(stdout, stderr, max_stdout, Instant::now() + timeout)
+    })();
+    let capture = match capture {
+        Ok(capture) => capture,
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err.into());
+        }
+    };
+    if capture.timed_out || capture.truncated {
+        let _ = child.kill();
+        let _ = child.wait();
+        if capture.timed_out {
+            return Err(SystemdError::Journal("journalctl timed out".to_owned()));
+        }
+        return Ok(utf8_truncated(&capture.stdout));
+    }
+
+    let status = child.wait()?;
+    if !status.success() {
+        let detail = String::from_utf8_lossy(&capture.stderr).trim().to_owned();
+        let message = if detail.is_empty() {
+            format!("journalctl exited with {status}")
+        } else {
+            detail
+        };
+        return Err(SystemdError::Journal(message));
+    }
+    Ok(String::from_utf8_lossy(&capture.stdout).into_owned())
+}
+
 /// The last lines the journal has of a service.
 pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, SystemdError> {
     let lines = lines.to_string();
@@ -521,18 +719,16 @@ pub fn read_log(scope: Scope, name: &str, lines: u32) -> Result<String, SystemdE
         Scope::System => format!("--unit={name}"),
         Scope::User => format!("--user-unit={name}"),
     };
-    let output = Command::new("journalctl")
-        .args([
-            &unit,
-            "--lines",
-            &lines,
-            "--no-pager",
-            "--output=short",
-            "--quiet",
-        ])
-        .stderr(Stdio::null())
-        .output()?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    let mut command = Command::new("journalctl");
+    command.args([
+        &unit,
+        "--lines",
+        &lines,
+        "--no-pager",
+        "--output=short",
+        "--quiet",
+    ]);
+    run_command_bounded(&mut command, MAX_JOURNAL_LOG_BYTES, JOURNAL_LOG_TIMEOUT)
 }
 
 #[cfg(test)]

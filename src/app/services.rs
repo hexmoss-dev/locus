@@ -110,6 +110,9 @@ impl LocusApp {
                 self.service_details_cache = None;
                 self.service_log_refreshed = None;
                 self.service_log_snippet.clear();
+                self.full_log_generation = self.full_log_generation.wrapping_add(1);
+                self.log_task = None;
+                self.full_log = None;
                 self.refresh_services();
                 true
             }
@@ -216,31 +219,17 @@ impl LocusApp {
                 false
             }
             Message::OpenFullLog(scope, unit) => {
+                self.full_log_generation = self.full_log_generation.wrapping_add(1);
+                let generation = self.full_log_generation;
                 self.log_task = Some(self.sender.spawn_blocking(move || {
                     let res = systemd::read_log(scope, &unit, 1000);
-                    Message::FullLogLoaded(unit, res)
+                    Message::FullLogLoaded(generation, unit, res)
                 }));
                 false
             }
-            Message::FullLogLoaded(unit, result) => match result {
-                Ok(text) => {
-                    let body = if text.trim().is_empty() {
-                        tr!("log-no-entries")
-                    } else {
-                        text
-                    };
-                    self.full_log = Some(FullLogModal {
-                        unit,
-                        text: body,
-                        query: String::new(),
-                    });
-                    true
-                }
-                Err(err) => {
-                    self.sender.toast(err.to_string());
-                    false
-                }
-            },
+            Message::FullLogLoaded(generation, unit, result) => {
+                self.apply_full_log_loaded(generation, unit, result)
+            }
             Message::FullLogSearchChanged(query) => {
                 let Some(modal) = &mut self.full_log else {
                     return false;
@@ -251,8 +240,43 @@ impl LocusApp {
                 modal.query = query;
                 true
             }
-            Message::CloseFullLog => self.full_log.take().is_some(),
+            Message::CloseFullLog => {
+                self.full_log_generation = self.full_log_generation.wrapping_add(1);
+                self.log_task = None;
+                self.full_log.take().is_some()
+            }
             _ => unreachable!(),
+        }
+    }
+
+    fn apply_full_log_loaded(
+        &mut self,
+        generation: u64,
+        unit: String,
+        result: Result<String, systemd::SystemdError>,
+    ) -> bool {
+        if generation != self.full_log_generation {
+            return false;
+        }
+        self.log_task = None;
+        match result {
+            Ok(text) => {
+                let body = if text.trim().is_empty() {
+                    tr!("log-no-entries")
+                } else {
+                    text
+                };
+                self.full_log = Some(FullLogModal {
+                    unit,
+                    text: body,
+                    query: String::new(),
+                });
+                true
+            }
+            Err(err) => {
+                self.sender.toast(err.to_string());
+                false
+            }
         }
     }
 }

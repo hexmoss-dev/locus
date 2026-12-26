@@ -744,6 +744,51 @@ fn processes_and_services_use_unified_table_header_band_under_toolbar() {
     );
 }
 
+#[test]
+fn stale_full_log_after_close_or_scope_change_is_ignored() {
+    let mut driver = AppDriver::with_size(1280.0, 800.0, |sender| {
+        LocusApp::new_with_writer(
+            sender,
+            Settings::default(),
+            SettingsWriter::with_path(None, Duration::from_secs(1)),
+        )
+    });
+
+    driver.send(Message::OpenFullLog(
+        ServiceScope::System,
+        "sshd.service".to_owned(),
+    ));
+    let first_gen = driver.with(|app| app.full_log_generation);
+    driver.send(Message::CloseFullLog);
+    assert!(driver.with(|app| app.log_task.is_none()));
+    driver.send(Message::FullLogLoaded(
+        first_gen,
+        "sshd.service".to_owned(),
+        Ok("stale closed log".to_owned()),
+    ));
+    assert!(
+        driver.with(|app| app.full_log.is_none()),
+        "FullLogLoaded after CloseFullLog must not reopen the modal"
+    );
+
+    driver.send(Message::OpenFullLog(
+        ServiceScope::System,
+        "sshd.service".to_owned(),
+    ));
+    let second_gen = driver.with(|app| app.full_log_generation);
+    driver.send(Message::SetServiceScope(ServiceScope::User));
+    assert!(driver.with(|app| app.log_task.is_none()));
+    driver.send(Message::FullLogLoaded(
+        second_gen,
+        "sshd.service".to_owned(),
+        Ok("stale scope log".to_owned()),
+    ));
+    assert!(
+        driver.with(|app| app.full_log.is_none()),
+        "FullLogLoaded after SetServiceScope must be ignored"
+    );
+}
+
 #[cfg(feature = "demo")]
 #[test]
 fn demo_app_renders_all_five_screenshot_views_with_synthetic_data() {

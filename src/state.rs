@@ -392,7 +392,7 @@ pub enum Message {
     RunServiceAction(ServiceScope, String, ServiceAction),
     ServiceActionDone(String, Result<(), SystemdError>),
     OpenFullLog(ServiceScope, String),
-    FullLogLoaded(String, Result<String, SystemdError>),
+    FullLogLoaded(u64, String, Result<String, SystemdError>),
     FullLogSearchChanged(String),
     CloseFullLog,
 
