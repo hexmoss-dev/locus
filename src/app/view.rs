@@ -232,6 +232,12 @@ impl LocusApp {
         if self.systemd_available {
             body = body.shortcut("<Alt>2", Message::SelectPage(PageId::Services));
         }
+        body = self.attach_search_shortcuts(body);
+
+        self.attach_overlays(body)
+    }
+
+    fn attach_search_shortcuts(&self, mut body: Body<Message>) -> Body<Message> {
         let no_modal = !self.preferences_open
             && !self.add_app_open
             && self.full_log.is_none()
@@ -251,7 +257,6 @@ impl LocusApp {
             }
             _ => {}
         }
-
-        self.attach_overlays(body)
+        body
     }
 }
