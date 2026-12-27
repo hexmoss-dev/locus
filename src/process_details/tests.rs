@@ -2,6 +2,7 @@ use super::*;
 use crate::test_fixtures::{ChildGuard, TestDir};
 use std::os::unix::fs::symlink;
 use std::os::unix::process::ExitStatusExt;
+use std::process::Command;
 
 fn start_time(pid: u32) -> u64 {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
@@ -234,9 +235,8 @@ fn add_socket_inodes_from_stops_at_scan_cap() {
 
 #[test]
 fn read_proc_text_stops_at_byte_limit_and_rejects_fifo() {
-    let pid = std::process::id();
-    let path = std::env::temp_dir().join(format!("locus-proc-huge-{pid}.txt"));
-    let _cleanup = RemovePathGuard(path.clone());
+    let dir = TestDir::new("proc-bounds");
+    let path = dir.path().join("huge.txt");
     let limit = usize::try_from(MAX_PROC_TEXT_BYTES).unwrap();
     fs::write(&path, "a".repeat(limit + 4096)).unwrap();
 
@@ -247,9 +247,7 @@ fn read_proc_text_stops_at_byte_limit_and_rejects_fifo() {
         "read_proc_text must stop at MAX_PROC_TEXT_BYTES"
     );
 
-    let fifo = std::env::temp_dir().join(format!("locus-proc-fifo-{pid}"));
-    let _fifo_cleanup = RemovePathGuard(fifo.clone());
-    let _ = fs::remove_file(&fifo);
+    let fifo = dir.path().join("proc-fifo");
     let status = Command::new("mkfifo").arg(&fifo).status().unwrap();
     assert!(status.success(), "mkfifo failed");
 
@@ -270,9 +268,8 @@ fn read_proc_text_stops_at_byte_limit_and_rejects_fifo() {
 
 #[test]
 fn collect_matching_sockets_stops_at_byte_budget_and_finds_early_entries() {
-    let pid = std::process::id();
-    let path = std::env::temp_dir().join(format!("locus-net-table-{pid}.txt"));
-    let _cleanup = RemovePathGuard(path.clone());
+    let dir = TestDir::new("net-table");
+    let path = dir.path().join("table.txt");
 
     let mut table = String::from(
         "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",

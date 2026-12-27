@@ -2,6 +2,7 @@ use super::devices::moved;
 use super::io_read::{MAX_READ_BYTES, read_text, read_to_eof};
 use super::processes::gpu_engines;
 use super::*;
+use crate::test_fixtures::TestDir;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io;
@@ -339,9 +340,9 @@ fn proc_cmdline_and_environ_reads_are_bounded() {
 
 #[test]
 fn cpu_sensor_prefers_labeled_hwmon_and_falls_back_to_arm_thermal_zone() {
-    let dir = TempDir::create("cpu-sensor-probe");
-    let hwmon = dir.path.join("hwmon");
-    let thermal = dir.path.join("thermal");
+    let dir = TestDir::new("cpu-sensor-probe");
+    let hwmon = dir.path().join("hwmon");
+    let thermal = dir.path().join("thermal");
     fs::create_dir_all(thermal.join("thermal_zone0")).unwrap();
     fs::write(thermal.join("thermal_zone0/type"), "cpu0-thermal\n").unwrap();
     fs::write(thermal.join("thermal_zone0/temp"), "45000\n").unwrap();
