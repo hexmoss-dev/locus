@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.4" date="2026-12-29">
+      <description>
+        <p>Hardware discovery detects non-PCI platform GPUs while skipping firmware framebuffers and reads CPU temperature from labeled hwmon channels or ARM thermal zones, Escape dismisses active process and service search bars, service log and process detail reads stay bounded with timeouts and stale-delivery checks, autostart management validates desktop IDs before editing, per-tick sampling caches GPU tables and skips closed-panel and unused-fill work, and System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.10.0 with zbus 6.9.</p>
+        <p xml:lang="uk">Виявлення обладнання розпізнає платформні GPU без PCI, пропускаючи буфери кадрів прошивки, і зчитує температуру процесора з підписаних каналів hwmon або теплових зон ARM, клавіша Escape закриває активний рядок пошуку процесів і служб, читання журналів служб і деталей процесів обмежене таймаутами й перевіркою застарілих відповідей, автозапуск перевіряє ідентифікатори стільничних файлів перед зміною, покроковий збір кешує таблиці GPU та пропускає зайві обчислення, а Системний монітор збирається з meridian-toolkit, meridian-desktop та meridian-i18n 0.10.0 і zbus 6.9.</p>
+        <p xml:lang="ru">Обнаружение оборудования распознаёт платформенные GPU без PCI, пропуская фреймбуферы прошивки, и считывает температуру процессора из подписанных каналов hwmon или тепловых зон ARM, клавиша Escape закрывает активную строку поиска процессов и служб, чтение журналов служб и сведений о процессах ограничено таймаутами и отсечением устаревших ответов, автозапуск проверяет идентификаторы настольных файлов перед изменением, покадровый сбор кеширует таблицы GPU и пропускает лишние вычисления, а Системный монитор собирается с meridian-toolkit, meridian-desktop и meridian-i18n 0.10.0 и zbus 6.9.</p>
+      </description>
+    </release>
     <release version="0.5.3" date="2026-12-26">
       <description>
         <p>Process sampling caps /proc command-line and environment reads, process details bound thread and file descriptor scans while deduplicating fdinfo lookups, idle background worker threads exit when unused, and System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.9.0.</p>

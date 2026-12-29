@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.5.3
+Version:        0.5.4
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,13 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Tue Dec 29 2026 sachesi <xsachesi@pm.me> - 0.5.4-1
+- Detect non-PCI platform GPUs, skip firmware framebuffers, and read CPU temperature from labeled hwmon channels or ARM thermal zones
+- Dismiss active process and service search bars on Escape and validate autostart desktop IDs
+- Bound journalctl, process detail, socket table, and GPU file descriptor reads and use unaligned reads with a Drop guard in getifaddrs
+- Cache GPU tables and absent sensors, memoize the closed details panel, and skip unused graph fill allocations
+- Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.10.0 with zbus 6.9
+
 * Sat Dec 26 2026 sachesi <xsachesi@pm.me> - 0.5.3-1
 - Cap /proc cmdline and environ reads and bound scanned process threads and file descriptors
 - Deduplicate fdinfo reads in process details and let idle blocking worker threads exit
