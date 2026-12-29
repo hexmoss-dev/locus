@@ -14,6 +14,28 @@ pub fn is_binary() -> bool {
     BINARY.load(Ordering::Relaxed)
 }
 
+#[cfg(test)]
+pub(crate) struct BinaryUnitGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for BinaryUnitGuard {
+    fn drop(&mut self) {
+        set_binary(true);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn lock_binary_for_test() -> BinaryUnitGuard {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    set_binary(true);
+    BinaryUnitGuard { _lock: lock }
+}
+
 pub fn percent(value: f64, decimals: usize) -> String {
     tr!("unit-percent", value = number(value, decimals))
 }

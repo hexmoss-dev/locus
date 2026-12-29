@@ -8,6 +8,7 @@ fn percentages() {
 
 #[test]
 fn rates_and_amounts() {
+    let _guard = lock_binary_for_test();
     // Numbers and their units are joined by a no-break space so they wrap together.
     assert_eq!(rate(1_572_864.0), "1.5\u{a0}MiB/s");
     assert_eq!(

@@ -310,7 +310,7 @@ fn service_log_refreshes_periodically_even_when_pid_and_timestamp_match() {
     );
 }
 
-fn test_process_sample(
+pub(super) fn test_process_sample(
     pid: u32,
     parent_pid: u32,
     name: &str,

@@ -378,11 +378,44 @@ fn build_table(props: &ServicesProps<'_>, top_clearance: f32) -> View<Message> {
     .into()
 }
 
+pub(crate) fn service_boot_item(
+    scope: ServiceScope,
+    item: &ServiceRow,
+) -> Option<MenuItem<Message>> {
+    let is_static = item.state.file_state == "static" || item.state.file_state.is_empty();
+    if is_static {
+        return None;
+    }
+    let unit = item.state.name.clone();
+    if item.state.file_state == "enabled" {
+        Some(MenuItem::new(
+            tr!("action-disable-at-boot"),
+            Message::RunServiceAction(scope, unit, ServiceAction::Disable),
+        ))
+    } else {
+        Some(MenuItem::new(
+            tr!("action-enable-at-boot"),
+            Message::RunServiceAction(scope, unit, ServiceAction::Enable),
+        ))
+    }
+}
+
+pub(crate) fn service_log_items(scope: ServiceScope, unit: &str) -> Vec<MenuItem<Message>> {
+    vec![
+        MenuItem::new(
+            tr!("action-view-full-log"),
+            Message::OpenFullLog(scope, unit.to_owned()),
+        ),
+        MenuItem::new(
+            tr!("action-copy-unit-name"),
+            Message::CopyText(unit.to_owned(), tr!("toast-unit-name-copied")),
+        ),
+    ]
+}
+
 fn service_context_menu(scope: ServiceScope, item: &ServiceRow) -> View<Message> {
     let unit = item.state.name.clone();
     let is_active = item.state.active == "active";
-    let is_enabled = item.state.file_state == "enabled";
-    let is_static = item.state.file_state == "static" || item.state.file_state.is_empty();
 
     let mut lifecycle = vec![MenuItem::new(
         tr!("action-details"),
@@ -407,31 +440,6 @@ fn service_context_menu(scope: ServiceScope, item: &ServiceRow) -> View<Message>
         ));
     }
 
-    let mut boot_items = Vec::new();
-    if !is_static {
-        if is_enabled {
-            boot_items.push(MenuItem::new(
-                tr!("action-disable-at-boot"),
-                Message::RunServiceAction(scope, unit.clone(), ServiceAction::Disable),
-            ));
-        } else {
-            boot_items.push(MenuItem::new(
-                tr!("action-enable-at-boot"),
-                Message::RunServiceAction(scope, unit.clone(), ServiceAction::Enable),
-            ));
-        }
-    }
-
-    let logs = vec![
-        MenuItem::new(
-            tr!("action-view-full-log"),
-            Message::OpenFullLog(scope, unit.clone()),
-        ),
-        MenuItem::new(
-            tr!("action-copy-unit-name"),
-            Message::CopyText(unit, tr!("toast-unit-name-copied")),
-        ),
-    ];
-
-    menu([lifecycle, boot_items, logs])
+    let boot_items: Vec<MenuItem<Message>> = service_boot_item(scope, item).into_iter().collect();
+    menu([lifecycle, boot_items, service_log_items(scope, &unit)])
 }

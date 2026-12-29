@@ -422,49 +422,34 @@ fn name_cell(item: &ProcessRow) -> View<Message> {
         .into()
 }
 
-fn row_context_menu(item: &ProcessRow) -> View<Message> {
+pub(crate) fn process_pause_item(item: &ProcessRow) -> MenuItem<Message> {
     let pids = item.pids.clone();
     let name = item.name.to_string();
-
-    let mut primary = vec![MenuItem::new(
-        tr!("action-details"),
-        Message::OpenProcessDetails(item.key.clone()),
-    )];
     if item.stopped {
-        primary.push(MenuItem::new(
+        MenuItem::new(
             tr!("action-continue"),
             Message::SendSignalImmediate {
-                pids: pids.clone(),
-                name: name.clone(),
+                pids,
+                name,
                 signal: libc::SIGCONT,
             },
-        ));
+        )
     } else {
-        primary.push(MenuItem::new(
+        MenuItem::new(
             tr!("action-stop"),
             Message::SendSignalImmediate {
-                pids: pids.clone(),
-                name: name.clone(),
+                pids,
+                name,
                 signal: libc::SIGSTOP,
             },
-        ));
+        )
     }
+}
 
-    let mut copy_section = Vec::new();
-    if let Some(pid) = item.pid {
-        copy_section.push(MenuItem::new(
-            tr!("action-copy-pid"),
-            Message::CopyText(pid.to_string(), tr!("toast-pid-copied")),
-        ));
-    }
-    if !item.command.is_empty() {
-        copy_section.push(MenuItem::new(
-            tr!("action-copy-command"),
-            Message::CopyText(item.command.to_string(), tr!("toast-command-copied")),
-        ));
-    }
-
-    let destructive = vec![
+pub(crate) fn process_destructive_items(item: &ProcessRow) -> Vec<MenuItem<Message>> {
+    let pids = item.pids.clone();
+    let name = item.name.to_string();
+    vec![
         MenuItem::new(
             tr!("action-end-process"),
             Message::AskSignalProcess {
@@ -483,9 +468,33 @@ fn row_context_menu(item: &ProcessRow) -> View<Message> {
             },
         )
         .destructive(),
+    ]
+}
+
+fn row_context_menu(item: &ProcessRow) -> View<Message> {
+    let primary = vec![
+        MenuItem::new(
+            tr!("action-details"),
+            Message::OpenProcessDetails(item.key.clone()),
+        ),
+        process_pause_item(item),
     ];
 
-    menu([primary, copy_section, destructive])
+    let mut copy_section = Vec::new();
+    if let Some(pid) = item.pid {
+        copy_section.push(MenuItem::new(
+            tr!("action-copy-pid"),
+            Message::CopyText(pid.to_string(), tr!("toast-pid-copied")),
+        ));
+    }
+    if !item.command.is_empty() {
+        copy_section.push(MenuItem::new(
+            tr!("action-copy-command"),
+            Message::CopyText(item.command.to_string(), tr!("toast-command-copied")),
+        ));
+    }
+
+    menu([primary, copy_section, process_destructive_items(item)])
 }
 
 #[cfg(test)]

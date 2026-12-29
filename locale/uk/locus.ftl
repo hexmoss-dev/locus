@@ -9,6 +9,11 @@ shortcuts-switch-pages = Перемикання сторінок
 shortcuts-search-processes-or-services = Пошук процесів або служб
 shortcuts-search-processes = Пошук процесів
 preferences = Налаштування
+menu-actions = Дії
+menu-view = Перегляд
+menu-go = Перехід
+menu-refresh = Оновити
+menu-add-startup-app = Додати в автозапуск…
 
 signal-permission-denied = Не вдалося надіслати сигнал «{ $name }»: відмовлено в доступі
 signal-not-running = «{ $name }» уже не працює
