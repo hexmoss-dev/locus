@@ -10,9 +10,8 @@ use std::path::Path;
 use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use zbus::blocking::{Connection, Proxy};
 use zbus::proxy::MethodFlags;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy};
 
 const SERVICE: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
@@ -75,10 +74,12 @@ impl Scope {
                 return Ok(conn.clone());
             }
         }
-        let fresh = match self {
-            Scope::System => Connection::system(),
-            Scope::User => Connection::session(),
-        }?;
+        let fresh = zbus::block_on(async {
+            match self {
+                Scope::System => Connection::system().await,
+                Scope::User => Connection::session().await,
+            }
+        })?;
         let mut guard = slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -132,65 +133,69 @@ type UnitTuple = (
     OwnedObjectPath,
 );
 
-fn proxy<'a>(
+async fn proxy<'a>(
     connection: &'a Connection,
     path: &'a str,
     interface: &'a str,
 ) -> Result<Proxy<'a>, SystemdError> {
-    Proxy::new(connection, SERVICE, path, interface).map_err(SystemdError::from)
+    Proxy::new(connection, SERVICE, path, interface)
+        .await
+        .map_err(SystemdError::from)
 }
 
 /// The services loaded and those with a unit file, the name of each once.
 pub fn list_services(scope: Scope) -> Result<Vec<ServiceState>, SystemdError> {
     let connection = scope.connect()?;
-    let manager = proxy(&connection, PATH, MANAGER)?;
-    let files: Vec<UnitFileTuple> = manager.call("ListUnitFiles", &())?;
-    let mut file_states: HashMap<String, String> = HashMap::new();
-    for (path, state) in files {
-        if let Some(name) = Path::new(&path).file_name().and_then(|name| name.to_str())
-            && name.ends_with(".service")
-        {
-            file_states.insert(name.to_owned(), state);
+    zbus::block_on(async {
+        let manager = proxy(&connection, PATH, MANAGER).await?;
+        let files: Vec<UnitFileTuple> = manager.call("ListUnitFiles", &()).await?;
+        let mut file_states: HashMap<String, String> = HashMap::new();
+        for (path, state) in files {
+            if let Some(name) = Path::new(&path).file_name().and_then(|name| name.to_str())
+                && name.ends_with(".service")
+            {
+                file_states.insert(name.to_owned(), state);
+            }
         }
-    }
 
-    let units: Vec<UnitTuple> = manager.call("ListUnits", &())?;
-    let mut services: HashMap<String, ServiceState> = HashMap::new();
-    for (name, description, load, active, sub, ..) in units {
-        if !name.ends_with(".service") || (load == "not-found" && active == "inactive") {
-            continue;
-        }
-        let file_state = file_states
-            .get(&name)
-            .or_else(|| file_states.get(&template_of(&name)))
-            .cloned()
-            .unwrap_or_default();
-        services.insert(
-            name.clone(),
-            ServiceState {
-                name,
-                description,
-                active,
-                sub,
-                file_state,
-            },
-        );
-    }
-    for (name, file_state) in file_states {
-        // A template is not itself a service, only its instances are.
-        if !name.ends_with("@.service") {
-            services
-                .entry(name.clone())
-                .or_insert_with(|| ServiceState {
-                    description: name.trim_end_matches(".service").to_owned(),
+        let units: Vec<UnitTuple> = manager.call("ListUnits", &()).await?;
+        let mut services: HashMap<String, ServiceState> = HashMap::new();
+        for (name, description, load, active, sub, ..) in units {
+            if !name.ends_with(".service") || (load == "not-found" && active == "inactive") {
+                continue;
+            }
+            let file_state = file_states
+                .get(&name)
+                .or_else(|| file_states.get(&template_of(&name)))
+                .cloned()
+                .unwrap_or_default();
+            services.insert(
+                name.clone(),
+                ServiceState {
                     name,
-                    active: "inactive".to_owned(),
-                    sub: "dead".to_owned(),
+                    description,
+                    active,
+                    sub,
                     file_state,
-                });
+                },
+            );
         }
-    }
-    Ok(services.into_values().collect())
+        for (name, file_state) in file_states {
+            // A template is not itself a service, only its instances are.
+            if !name.ends_with("@.service") {
+                services
+                    .entry(name.clone())
+                    .or_insert_with(|| ServiceState {
+                        description: name.trim_end_matches(".service").to_owned(),
+                        name,
+                        active: "inactive".to_owned(),
+                        sub: "dead".to_owned(),
+                        file_state,
+                    });
+            }
+        }
+        Ok(services.into_values().collect())
+    })
 }
 
 /// The template a unit is an instance of: `getty@.service` for `getty@tty1.service`.
@@ -268,58 +273,62 @@ type EnableUnitReply = (bool, Vec<UnitFileChange>);
 /// authenticate.
 pub fn perform(scope: Scope, name: &str, action: Action) -> Result<(), SystemdError> {
     let connection = scope.connect()?;
-    let manager = proxy(&connection, PATH, MANAGER)?;
-    let ask = MethodFlags::AllowInteractiveAuth.into();
-    let job = |method: &str| -> Result<(), SystemdError> {
-        let _: Option<OwnedObjectPath> =
-            manager.call_with_flags(method, ask, &(name, "replace"))?;
+    zbus::block_on(async {
+        let manager = proxy(&connection, PATH, MANAGER).await?;
+        let ask = MethodFlags::ALLOW_INTERACTIVE_AUTH;
+        let method = match action {
+            Action::Start => "StartUnit",
+            Action::Stop => "StopUnit",
+            Action::Restart => "RestartUnit",
+            Action::Enable => {
+                let _: Option<EnableUnitReply> = manager
+                    .call_with_flags("EnableUnitFiles", ask, &(vec![name], false, true))
+                    .await?;
+                let _: Option<()> = manager.call_with_flags("Reload", ask, &()).await?;
+                return Ok(());
+            }
+            Action::Disable => {
+                let _: Option<Vec<UnitFileChange>> = manager
+                    .call_with_flags("DisableUnitFiles", ask, &(vec![name], false))
+                    .await?;
+                let _: Option<()> = manager.call_with_flags("Reload", ask, &()).await?;
+                return Ok(());
+            }
+        };
+        let _: Option<OwnedObjectPath> = manager
+            .call_with_flags(method, ask, &(name, "replace"))
+            .await?;
         Ok(())
-    };
-    match action {
-        Action::Start => job("StartUnit"),
-        Action::Stop => job("StopUnit"),
-        Action::Restart => job("RestartUnit"),
-        Action::Enable => {
-            let _: Option<EnableUnitReply> =
-                manager.call_with_flags("EnableUnitFiles", ask, &(vec![name], false, true))?;
-            let _: Option<()> = manager.call_with_flags("Reload", ask, &())?;
-            Ok(())
-        }
-        Action::Disable => {
-            let _: Option<Vec<UnitFileChange>> =
-                manager.call_with_flags("DisableUnitFiles", ask, &(vec![name], false))?;
-            let _: Option<()> = manager.call_with_flags("Reload", ask, &())?;
-            Ok(())
-        }
-    }
+    })
 }
 
-fn properties_of(
+async fn properties_of(
     connection: &Connection,
     path: &str,
     interface: &str,
-) -> Result<HashMap<String, OwnedValue>, SystemdError> {
-    let props = proxy(connection, path, PROPERTIES)?;
+) -> Result<HashMap<String, OwnedVariant>, SystemdError> {
+    let props = proxy(connection, path, PROPERTIES).await?;
     props
         .call("GetAll", &(interface,))
+        .await
         .map_err(SystemdError::from)
 }
 
-fn prop_u64(properties: &HashMap<String, OwnedValue>, key: &str) -> u64 {
+fn prop_u64(properties: &HashMap<String, OwnedVariant>, key: &str) -> u64 {
     properties
         .get(key)
         .and_then(|value| u64::try_from(value).ok())
         .unwrap_or(0)
 }
 
-fn prop_u32(properties: &HashMap<String, OwnedValue>, key: &str) -> u32 {
+fn prop_u32(properties: &HashMap<String, OwnedVariant>, key: &str) -> u32 {
     properties
         .get(key)
         .and_then(|value| u32::try_from(value).ok())
         .unwrap_or(0)
 }
 
-fn prop_str(properties: &HashMap<String, OwnedValue>, key: &str) -> String {
+fn prop_str(properties: &HashMap<String, OwnedVariant>, key: &str) -> String {
     properties
         .get(key)
         .and_then(|value| <&str>::try_from(value).ok())
@@ -327,7 +336,7 @@ fn prop_str(properties: &HashMap<String, OwnedValue>, key: &str) -> String {
         .to_owned()
 }
 
-fn prop_strings(properties: &HashMap<String, OwnedValue>, key: &str) -> Vec<String> {
+fn prop_strings(properties: &HashMap<String, OwnedVariant>, key: &str) -> Vec<String> {
     properties
         .get(key)
         .and_then(|value| Vec::<String>::try_from(value.try_clone().ok()?).ok())
@@ -335,7 +344,7 @@ fn prop_strings(properties: &HashMap<String, OwnedValue>, key: &str) -> Vec<Stri
 }
 
 /// How long a unit took to come up, where it has come up.
-fn start_time(properties: &HashMap<String, OwnedValue>) -> Option<Duration> {
+fn start_time(properties: &HashMap<String, OwnedVariant>) -> Option<Duration> {
     let began = prop_u64(properties, "InactiveExitTimestampMonotonic");
     let ended = prop_u64(properties, "ActiveEnterTimestampMonotonic");
     (began > 0 && ended > began).then(|| Duration::from_micros(ended - began))
@@ -344,30 +353,33 @@ fn start_time(properties: &HashMap<String, OwnedValue>) -> Option<Duration> {
 /// Reads detailed unit + service properties for the details pane.
 pub fn read_details(scope: Scope, name: &str) -> Result<ServiceDetails, SystemdError> {
     let connection = scope.connect()?;
-    let manager = proxy(&connection, PATH, MANAGER)?;
-    let path: OwnedObjectPath = manager.call("LoadUnit", &(name,))?;
-    let unit = properties_of(&connection, path.as_str(), UNIT)?;
-    let service = properties_of(
-        &connection,
-        path.as_str(),
-        "org.freedesktop.systemd1.Service",
-    )
-    .unwrap_or_default();
-    let raw_mem = prop_u64(&service, "MemoryCurrent");
-    let memory_current = (raw_mem > 0 && raw_mem != u64::MAX).then_some(raw_mem);
-    Ok(ServiceDetails {
-        fragment_path: prop_str(&unit, "FragmentPath"),
-        main_pid: prop_u32(&service, "MainPID"),
-        memory_current,
-        start_time: start_time(&unit),
-        active_since_usec: prop_u64(&unit, "ActiveEnterTimestamp"),
-        triggered_by: prop_strings(&unit, "TriggeredBy"),
-        requires: prop_strings(&unit, "Requires"),
-        wants: prop_strings(&unit, "Wants"),
+    zbus::block_on(async {
+        let manager = proxy(&connection, PATH, MANAGER).await?;
+        let path: OwnedObjectPath = manager.call("LoadUnit", &(name,)).await?;
+        let unit = properties_of(&connection, path.as_str(), UNIT).await?;
+        let service = properties_of(
+            &connection,
+            path.as_str(),
+            "org.freedesktop.systemd1.Service",
+        )
+        .await
+        .unwrap_or_default();
+        let raw_mem = prop_u64(&service, "MemoryCurrent");
+        let memory_current = (raw_mem > 0 && raw_mem != u64::MAX).then_some(raw_mem);
+        Ok(ServiceDetails {
+            fragment_path: prop_str(&unit, "FragmentPath"),
+            main_pid: prop_u32(&service, "MainPID"),
+            memory_current,
+            start_time: start_time(&unit),
+            active_since_usec: prop_u64(&unit, "ActiveEnterTimestamp"),
+            triggered_by: prop_strings(&unit, "TriggeredBy"),
+            requires: prop_strings(&unit, "Requires"),
+            wants: prop_strings(&unit, "Wants"),
+        })
     })
 }
 
-fn prop_get_u64(
+async fn prop_get_u64(
     connection: &Connection,
     path: &str,
     interface: &str,
@@ -381,17 +393,18 @@ fn prop_get_u64(
             "Get",
             &(interface, property),
         )
+        .await
         .ok()?;
-    let value: OwnedValue = reply.body().deserialize().ok()?;
+    let value: OwnedVariant = reply.body().deserialize().ok()?;
     u64::try_from(&value).ok()
 }
 
-fn unit_boot_duration(connection: &Connection, path: &str, finish: u64) -> Option<Duration> {
-    let ended = prop_get_u64(connection, path, UNIT, "ActiveEnterTimestampMonotonic")?;
+async fn unit_boot_duration(connection: &Connection, path: &str, finish: u64) -> Option<Duration> {
+    let ended = prop_get_u64(connection, path, UNIT, "ActiveEnterTimestampMonotonic").await?;
     if ended == 0 || (finish > 0 && ended > finish) {
         return None;
     }
-    let began = prop_get_u64(connection, path, UNIT, "InactiveExitTimestampMonotonic")?;
+    let began = prop_get_u64(connection, path, UNIT, "InactiveExitTimestampMonotonic").await?;
     (began > 0 && ended > began).then(|| Duration::from_micros(ended - began))
 }
 
@@ -457,60 +470,68 @@ pub fn read_startup_telemetry(
     let mut telemetry = StartupTelemetry::default();
     let user_conn = Scope::User.connect().ok();
 
-    if let Some(conn) = &user_conn
-        && let Ok(manager) = proxy(conn, PATH, MANAGER)
-    {
-        for (entry_id, unit) in autostart_units {
-            let Ok(path) = manager.call::<_, _, OwnedObjectPath>("LoadUnit", &(unit.as_str(),))
-            else {
-                continue;
-            };
-            if let Some(dur) = unit_boot_duration(conn, path.as_str(), 0) {
-                telemetry.start_times.insert(entry_id.clone(), dur);
+    if let Some(conn) = &user_conn {
+        zbus::block_on(async {
+            if let Ok(manager) = proxy(conn, PATH, MANAGER).await {
+                for (entry_id, unit) in autostart_units {
+                    let Ok(path) = manager
+                        .call::<_, _, OwnedObjectPath>("LoadUnit", &(unit.as_str(),))
+                        .await
+                    else {
+                        continue;
+                    };
+                    if let Some(dur) = unit_boot_duration(conn, path.as_str(), 0).await {
+                        telemetry.start_times.insert(entry_id.clone(), dur);
+                    }
+                }
             }
-        }
+        });
     }
 
     let Ok(sys_conn) = Scope::System.connect() else {
         return telemetry;
     };
-    let Ok(system_props) = properties_of(&sys_conn, PATH, MANAGER) else {
-        return telemetry;
-    };
-    let finish = prop_u64(&system_props, "FinishTimestampMonotonic");
-    let stamps = BootStamps {
-        firmware: prop_u64(&system_props, "FirmwareTimestampMonotonic"),
-        loader: prop_u64(&system_props, "LoaderTimestampMonotonic"),
-        userspace: prop_u64(&system_props, "UserspaceTimestampMonotonic"),
-        finish,
-    };
-    if let Some(mut times) = parts_of(stamps, Path::new("/run/systemd/container").exists()) {
-        times.at = prop_u64(&system_props, "UserspaceTimestamp");
-        if let Some(conn) = &user_conn
-            && let Some(began) = prop_get_u64(conn, PATH, MANAGER, "UserspaceTimestampMonotonic")
-            && let Some(ended) = prop_get_u64(conn, PATH, MANAGER, "FinishTimestampMonotonic")
-        {
-            times.session = Duration::from_micros(ended.saturating_sub(began));
+    zbus::block_on(async {
+        let Ok(system_props) = properties_of(&sys_conn, PATH, MANAGER).await else {
+            return;
+        };
+        let finish = prop_u64(&system_props, "FinishTimestampMonotonic");
+        let stamps = BootStamps {
+            firmware: prop_u64(&system_props, "FirmwareTimestampMonotonic"),
+            loader: prop_u64(&system_props, "LoaderTimestampMonotonic"),
+            userspace: prop_u64(&system_props, "UserspaceTimestampMonotonic"),
+            finish,
+        };
+        if let Some(mut times) = parts_of(stamps, Path::new("/run/systemd/container").exists()) {
+            times.at = prop_u64(&system_props, "UserspaceTimestamp");
+            if let Some(conn) = &user_conn
+                && let Some(began) =
+                    prop_get_u64(conn, PATH, MANAGER, "UserspaceTimestampMonotonic").await
+                && let Some(ended) =
+                    prop_get_u64(conn, PATH, MANAGER, "FinishTimestampMonotonic").await
+            {
+                times.session = Duration::from_micros(ended.saturating_sub(began));
+            }
+            telemetry.boot = Some(times);
         }
-        telemetry.boot = Some(times);
-    }
 
-    if let Ok(manager) = proxy(&sys_conn, PATH, MANAGER)
-        && let Ok(units) = manager.call::<_, _, Vec<UnitTuple>>("ListUnits", &())
-    {
-        let mut times = Vec::new();
-        for (name, _, load, _, _, _, path, ..) in units {
-            if !name.ends_with(".service") || load != "loaded" {
-                continue;
+        if let Ok(manager) = proxy(&sys_conn, PATH, MANAGER).await
+            && let Ok(units) = manager.call::<_, _, Vec<UnitTuple>>("ListUnits", &()).await
+        {
+            let mut times = Vec::new();
+            for (name, _, load, _, _, _, path, ..) in units {
+                if !name.ends_with(".service") || load != "loaded" {
+                    continue;
+                }
+                if let Some(time) = unit_boot_duration(&sys_conn, path.as_str(), finish).await {
+                    times.push((name, time));
+                }
             }
-            if let Some(time) = unit_boot_duration(&sys_conn, path.as_str(), finish) {
-                times.push((name, time));
-            }
+            times.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+            times.truncate(slowest_count);
+            telemetry.slowest = times;
         }
-        times.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
-        times.truncate(slowest_count);
-        telemetry.slowest = times;
-    }
+    });
 
     telemetry
 }
