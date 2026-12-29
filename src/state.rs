@@ -327,6 +327,7 @@ pub enum Message {
     SelectPage(PageId),
     SnapshotArrived(Box<Snapshot>),
     Tick,
+    Refresh,
     WindowChanged(WindowGeometry),
     ToggleDetails,
     OpenProcessDetails(ProcessRowKey),

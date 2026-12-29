@@ -9,6 +9,11 @@ shortcuts-switch-pages = Switch Pages
 shortcuts-search-processes-or-services = Search Processes or Services
 shortcuts-search-processes = Search Processes
 preferences = Preferences
+menu-actions = Actions
+menu-view = View
+menu-go = Go
+menu-refresh = Refresh
+menu-add-startup-app = Add Startup App…
 
 signal-permission-denied = Cannot signal { $name }: permission denied
 signal-not-running = { $name } is no longer running

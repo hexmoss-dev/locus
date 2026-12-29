@@ -1,9 +1,9 @@
-use super::LocusApp;
+use super::{LocusApp, menu_bar};
 use crate::state::{ConfirmAction, Message, PageId};
 use crate::tr;
 use crate::ui::palette::Palette;
 use crate::ui::{details, performance, preferences, processes, services, sidebar, startup};
-use meridian_toolkit::{Answer, Body, Context, MenuItem, ShortcutSection, View, alert};
+use meridian_toolkit::{Answer, Body, Context, ShortcutSection, View, alert};
 
 impl LocusApp {
     fn shortcut_sections(&self) -> Vec<ShortcutSection> {
@@ -218,10 +218,8 @@ impl LocusApp {
             .info_width(360.0, 400.0)
             .info_open(self.details_open, Message::ToggleDetails)
             .on_window_change(Message::WindowChanged)
-            .menu(vec![vec![MenuItem::new(
-                tr!("preferences"),
-                Message::OpenPreferences,
-            )]])
+            .menu_bar(menu_bar::build(self))
+            .app_menu_preferences(menu_bar::app_menu_preferences())
             .shortcuts(self.shortcut_sections())
             .shortcut("<Control>comma", Message::OpenPreferences)
             .shortcut("<Alt>1", Message::SelectPage(PageId::Processes))

@@ -1,6 +1,7 @@
 //! Top-level `App` implementation for Locus: state management, suspension-aware
 //! background sampling, D-Bus service actions, and modal overlays.
 
+mod menu_bar;
 mod processes;
 mod services;
 mod startup;
@@ -446,6 +447,18 @@ impl LocusApp {
                 {
                     self.refresh_services();
                     self.refresh_service_details(false);
+                }
+                false
+            }
+            Message::Refresh => {
+                self.trigger_sample();
+                match self.active_page {
+                    PageId::Services if !self.services_loading => {
+                        self.refresh_services();
+                        self.refresh_service_details(true);
+                    }
+                    PageId::Startup => self.refresh_startup(),
+                    _ => {}
                 }
                 false
             }
