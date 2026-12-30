@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.0" date="2026-12-30">
+      <description>
+        <p>System Monitor publishes Actions, View, and Go menus to the global menu bar with Preferences in the application menu, tracking selected process and service actions, unit and graph history toggles, and detected performance devices while folding into the window menu when no global menu host is active. System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.11.0 with zbus 6.11.</p>
+        <p xml:lang="uk">Системний монітор публікує меню «Дії», «Вигляд» і «Перехід» у глобальній панелі меню разом із «Параметрами» в меню програми, відстежуючи дії для вибраних процесів і служб, перемикачі одиниць та історії графіків і виявлені пристрої продуктивності та згортаючи меню у вікно за відсутності хоста глобального меню. Системний монітор збирається з meridian-toolkit, meridian-desktop та meridian-i18n 0.11.0 і zbus 6.11.</p>
+        <p xml:lang="ru">Системный монитор публикует меню «Действия», «Вид» и «Переход» в глобальной панели меню с пунктом «Параметры» в меню приложения, отслеживая действия для выбранных процессов и служб, переключатели единиц и истории графиков и обнаруженные устройства производительности и сворачивая их в меню окна при отсутствии хоста глобального меню. Системный монитор собирается с meridian-toolkit, meridian-desktop и meridian-i18n 0.11.0 и zbus 6.11.</p>
+      </description>
+    </release>
     <release version="0.5.4" date="2026-12-29">
       <description>
         <p>Hardware discovery detects non-PCI platform GPUs while skipping firmware framebuffers and reads CPU temperature from labeled hwmon channels or ARM thermal zones, Escape dismisses active process and service search bars, service log and process detail reads stay bounded with timeouts and stale-delivery checks, autostart management validates desktop IDs before editing, per-tick sampling caches GPU tables and skips closed-panel and unused-fill work, and System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.10.0 with zbus 6.9.</p>
