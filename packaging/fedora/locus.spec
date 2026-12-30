@@ -4,7 +4,7 @@
 
 Name:           locus
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        Watch resources and end processes
 
@@ -102,6 +102,9 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Wed Dec 30 2026 sachesi <xsachesi@pm.me> - 0.6.1-1
+- Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.11.2
+
 * Wed Dec 30 2026 sachesi <xsachesi@pm.me> - 0.6.0-1
 - Publish Actions, View, and Go menus to the global menu bar with Preferences in the application menu
 - Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.11.0 with zbus 6.11

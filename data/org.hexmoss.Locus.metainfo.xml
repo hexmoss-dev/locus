@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.1" date="2026-12-30">
+      <description>
+        <p>System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.11.2, pinning inline submenus in place and fading scrolled toolbar header bands smoothly.</p>
+        <p xml:lang="uk">Системний монітор збирається з meridian-toolkit, meridian-desktop та meridian-i18n 0.11.2, закріплюючи розташування вбудованих підменю та плавно перемикаючи прокручувану панель інструментів.</p>
+        <p xml:lang="ru">Системный монитор собирается с meridian-toolkit, meridian-desktop и meridian-i18n 0.11.2, закрепляя положение встроенных подменю и плавно переключая прокручиваемую панель инструментов.</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-30">
       <description>
         <p>System Monitor publishes Actions, View, and Go menus to the global menu bar with Preferences in the application menu, tracking selected process and service actions, unit and graph history toggles, and detected performance devices while folding into the window menu when no global menu host is active. System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.11.0 with zbus 6.11.</p>
