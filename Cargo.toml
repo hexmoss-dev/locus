@@ -13,14 +13,14 @@ demo = []
 
 [dependencies]
 libc = "0.2"
-meridian-desktop = "0.11.0"
-meridian-i18n = "0.11.0"
-meridian-toolkit = "0.11.0"
+meridian-desktop = "0.11.2"
+meridian-i18n = "0.11.2"
+meridian-toolkit = "0.11.2"
 zbus = "6.11"
 
 [dev-dependencies]
 fluent-syntax = "0.12"
-meridian-toolkit = { version = "0.11.0", features = ["testing"] }
+meridian-toolkit = { version = "0.11.2", features = ["testing"] }
 
 [lints.rust]
 unsafe_code = "deny"
