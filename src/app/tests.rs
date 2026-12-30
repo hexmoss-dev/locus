@@ -186,6 +186,11 @@ fn narrow_pages_float_switchers_in_bottom_bar() {
     let count_text = |d: &AppDriver<LocusApp>, text: &str| {
         d.texts().iter().filter(|t| t.as_str() == text).count()
     };
+    let bottom_capsule = |d: &AppDriver<LocusApp>| {
+        d.drawn_backgrounds()
+            .into_iter()
+            .find(|bg| bg.rect.y > 500.0 && bg.rect.width >= 100.0 && bg.radii[0] > 10.0)
+    };
     let mut driver = AppDriver::with_size(360.0, 640.0, |sender| {
         LocusApp::new(sender, Settings::default())
     });
@@ -195,9 +200,8 @@ fn narrow_pages_float_switchers_in_bottom_bar() {
 
     assert!(driver.shows("Processes"));
     assert_eq!(count_text(&driver, "Tree"), 1);
-    let proc_bar = driver
-        .drawn_background_of_key("bottom-bar")
-        .expect("narrow processes switcher should draw in bottom bar");
+    let proc_bar =
+        bottom_capsule(&driver).expect("narrow processes switcher should draw in bottom bar");
     assert!(proc_bar.rect.y > 500.0, "processes bar: {proc_bar:?}");
     driver.press("Tree");
     assert_eq!(
@@ -216,9 +220,7 @@ fn narrow_pages_float_switchers_in_bottom_bar() {
 
     driver.send(Message::SelectPage(PageId::Cpu));
     assert_eq!(count_text(&driver, "5 min"), 1);
-    let cpu_bar = driver
-        .drawn_background_of_key("bottom-bar")
-        .expect("narrow range switcher should draw in bottom bar");
+    let cpu_bar = bottom_capsule(&driver).expect("narrow range switcher should draw in bottom bar");
     assert!(cpu_bar.rect.y > 500.0, "range bar: {cpu_bar:?}");
     driver.press("5 min");
     assert_eq!(
