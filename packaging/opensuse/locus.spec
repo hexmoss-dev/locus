@@ -1,7 +1,7 @@
 %global app_id org.hexmoss.Locus
 
 Name:           locus
-Version:        0.6.1
+Version:        0.6.2
 Release:        0
 Summary:        Watch resources and end processes
 
@@ -108,5 +108,9 @@ test -x %{buildroot}%{_bindir}/locus
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Fri Jan 01 2027 sachesi <xsachesi@pm.me> - 0.6.2-0
+- Build against meridian-toolkit, meridian-desktop, and meridian-i18n 0.12.1 with zbus 6.12
+- Add openSUSE OBS and Arch AUR packaging
+
 * Thu Dec 31 2026 sachesi <xsachesi@pm.me> - 0.6.1-0
 - Package locus 0.6.1 for openSUSE OBS
