@@ -96,6 +96,13 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.2" date="2027-01-01">
+      <description>
+        <p>System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.12.1 with zbus 6.12, reducing resize buffer churn on external Wayland compositors, painting opaque theme-polarity fallbacks for unfrosted glass panes, adapting control contrast on accent surfaces, and adding openSUSE OBS and Arch AUR packaging.</p>
+        <p xml:lang="uk">Системний монітор збирається з meridian-toolkit, meridian-desktop та meridian-i18n 0.12.1 із zbus 6.12, зменшуючи навантаження на буфери під час зміни розміру на сторонніх композиторах Wayland, малюючи непрозорі тла відповідно до теми для нематових скляних панелей, адаптуючи контраст елементів керування на акцентних поверхнях і додаючи пакунки для openSUSE OBS та Arch AUR.</p>
+        <p xml:lang="ru">Системный монитор собирается с meridian-toolkit, meridian-desktop и meridian-i18n 0.12.1 с zbus 6.12, снижая нагрузку на буферы при изменении размера в сторонних композиторах Wayland, рисуя непрозрачный фон в соответствии с темой для нематовых стеклянных панелей, адаптируя контраст элементов управления на акцентных поверхностях и добавляя пакеты для openSUSE OBS и Arch AUR.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-30">
       <description>
         <p>System Monitor builds against meridian-toolkit, meridian-desktop, and meridian-i18n 0.11.2, pinning inline submenus in place and fading scrolled toolbar header bands smoothly.</p>
