@@ -1,5 +1,5 @@
-//! Verifies catalog integrity across English, Russian, and Ukrainian Fluent files,
-//! source `tr!` call parity, and live plural resolution via `meridian-i18n`.
+//! Verifies catalog integrity across all shipped Fluent files, source `tr!`
+//! call parity, and live plural resolution via `meridian-i18n`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -55,13 +55,30 @@ fn catalog_matches_all_source_tr_calls_with_no_orphans() {
 fn translations_have_exact_key_and_variable_parity() {
     let english = parse_messages(&Path::new(ROOT).join("locale/en-US/locus.ftl"));
     let mut problems = Vec::new();
+    let mut checked = BTreeSet::new();
 
-    for lang in ["ru", "uk"] {
-        let path = Path::new(ROOT).join(format!("locale/{lang}/locus.ftl"));
+    for entry in fs::read_dir(Path::new(ROOT).join("locale"))
+        .expect("readable locale directory")
+        .flatten()
+    {
+        let lang = entry.file_name();
+        if !entry.path().is_dir() || lang == "en-US" {
+            continue;
+        }
+        let path = entry.path().join("locus.ftl");
         let translated = parse_messages(&path);
         check_parity(&path, &english, &translated, &mut problems);
+        checked.insert(lang.to_string_lossy().into_owned());
     }
 
+    for expected in [
+        "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "uk", "zh-CN",
+    ] {
+        assert!(
+            checked.contains(expected),
+            "expected {expected} catalog in locale/{expected}/"
+        );
+    }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
@@ -73,7 +90,20 @@ fn plural_resolution_via_meridian_i18n() {
     }
 
     let exe = env::current_exe().expect("test executable path");
-    for (lang, posix) in [("en-US", "C"), ("ru", "ru_RU.UTF-8"), ("uk", "uk_UA.UTF-8")] {
+    for (lang, posix) in [
+        ("en-US", "C"),
+        ("de", "de_DE.UTF-8"),
+        ("es", "es_ES.UTF-8"),
+        ("fr", "fr_FR.UTF-8"),
+        ("it", "it_IT.UTF-8"),
+        ("ja", "ja_JP.UTF-8"),
+        ("ko", "ko_KR.UTF-8"),
+        ("pl", "pl_PL.UTF-8"),
+        ("pt-BR", "pt_BR.UTF-8"),
+        ("ru", "ru_RU.UTF-8"),
+        ("uk", "uk_UA.UTF-8"),
+        ("zh-CN", "zh_CN.UTF-8"),
+    ] {
         let output = Command::new(&exe)
             .args([
                 "--exact",
@@ -128,7 +158,75 @@ fn assert_plurals_for(lang: &str) {
         "en-US" => assert_english_plurals(&catalog),
         "ru" => assert_russian_plurals(&catalog),
         "uk" => assert_ukrainian_plurals(&catalog),
-        other => panic!("unexpected locale {other}"),
+        _ => assert_common_locale_plurals(&catalog, lang),
+    }
+}
+
+type CountCase = (&'static str, usize, &'static str);
+
+const COMMON_PLURAL_CASES: &[(&str, &[CountCase])] = &[
+    (
+        "de",
+        &[
+            ("process-count", 1, "1 Prozess"),
+            ("process-count", 5, "5 Prozesse"),
+            ("cpu-cores", 1, "1 Kern"),
+            ("cpu-cores", 8, "8 Kerne"),
+        ],
+    ),
+    (
+        "es",
+        &[
+            ("process-count", 1, "1 proceso"),
+            ("process-count", 5, "5 procesos"),
+        ],
+    ),
+    (
+        "fr",
+        &[
+            ("cpu-cores", 0, "0 cœur"),
+            ("cpu-cores", 1, "1 cœur"),
+            ("cpu-cores", 8, "8 cœurs"),
+        ],
+    ),
+    (
+        "it",
+        &[
+            ("process-count", 1, "1 processo"),
+            ("process-count", 5, "5 processi"),
+        ],
+    ),
+    ("ja", &[("process-count", 5, "5個のプロセス")]),
+    ("ko", &[("process-count", 5, "프로세스 5개")]),
+    (
+        "pl",
+        &[
+            ("process-count", 1, "1 proces"),
+            ("process-count", 4, "4 procesy"),
+            ("process-count", 12, "12 procesów"),
+            ("cpu-cores", 1, "1 rdzeń"),
+            ("cpu-cores", 3, "3 rdzenie"),
+            ("cpu-cores", 16, "16 rdzeni"),
+        ],
+    ),
+    (
+        "pt-BR",
+        &[
+            ("process-count", 0, "0 processo"),
+            ("process-count", 1, "1 processo"),
+            ("process-count", 5, "5 processos"),
+        ],
+    ),
+    ("zh-CN", &[("process-count", 5, "5 个进程")]),
+];
+
+fn assert_common_locale_plurals(catalog: &Catalog, lang: &str) {
+    let (_, cases) = COMMON_PLURAL_CASES
+        .iter()
+        .find(|(code, _)| *code == lang)
+        .unwrap_or_else(|| panic!("unexpected locale {lang}"));
+    for &(id, count, expected) in *cases {
+        assert_eq!(tr!(@ catalog, id, count = count), expected);
     }
 }
 
